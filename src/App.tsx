@@ -1,0 +1,293 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  apiFetch,
+  getMemoryAuthToken,
+  playDgpSfx,
+  setMemoryAuthToken,
+  type AppStatePayload,
+} from './lib/api';
+import { InvitationFlow } from './components/InvitationFlow';
+import { AuthScreen } from './components/AuthScreen';
+import { SpiderPhoneShell } from './components/SpiderPhoneShell';
+import { MasterPanel } from './components/MasterPanelPart2';
+import { ObsOverlayView } from './components/ObsOverlayView';
+
+export default function App() {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  if (pathname.startsWith('/obs/')) {
+    const overlayType = pathname.replace(/^\/obs\//, '').split('/')[0] || 'main';
+    return <ObsOverlayView overlayType={overlayType} />;
+  }
+
+  return <MainCampaignApp />;
+}
+
+function MainCampaignApp() {
+  const autostart =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('autostart') === '1';
+
+  const [loading, setLoading] = useState(true);
+  const [authStatus, setAuthStatus] = useState<{
+    hasMaster: boolean;
+    requireApproval: boolean;
+    masterPasscodeConfigured: boolean;
+    pendingApproval?: boolean;
+  }>({
+    hasMaster: true,
+    requireApproval: false,
+    masterPasscodeConfigured: false,
+    pendingApproval: false,
+  });
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [appState, setAppState] = useState<AppStatePayload | null>(null);
+  const [viewMode, setViewMode] = useState<'spider_phone' | 'master_panel'>('spider_phone');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const loadFullState = useCallback(async () => {
+    try {
+      const state = await apiFetch<AppStatePayload>('/api/state');
+      setAuthError(null);
+      setAppState(state);
+    } catch (err) {
+      setMemoryAuthToken(null);
+      setAppState(null);
+      const status = (err as { status?: number }).status;
+      if (status === 403) {
+        setAuthError((err as Error).message);
+      }
+    }
+  }, []);
+
+  const refreshBootstrap = useCallback(async () => {
+    setLoading(true);
+    try {
+      const status = await apiFetch<{
+        hasMaster: boolean;
+        requireApproval: boolean;
+        masterPasscodeConfigured: boolean;
+        authenticated?: boolean;
+        pendingApproval?: boolean;
+        token?: string | null;
+      }>('/api/auth/status');
+      setAuthStatus({
+        hasMaster: status.hasMaster,
+        requireApproval: status.requireApproval,
+        masterPasscodeConfigured: status.masterPasscodeConfigured,
+        pendingApproval: Boolean(status.pendingApproval),
+      });
+      if (status.pendingApproval) {
+        setMemoryAuthToken(null);
+        setAppState(null);
+        setAuthError('Sua conta ainda aguarda aprovação do Mestre do DGP.');
+      } else if (status.authenticated) {
+        if (status.token) setMemoryAuthToken(status.token);
+        await loadFullState();
+      } else {
+        setMemoryAuthToken(null);
+        setAppState(null);
+      }
+    } catch (err) {
+      setMemoryAuthToken(null);
+      setAppState(null);
+      setAuthError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [loadFullState]);
+
+  useEffect(() => {
+    refreshBootstrap();
+  }, [refreshBootstrap]);
+
+  // Real-time WebSocket connection once authenticated
+  useEffect(() => {
+    if (!appState?.user) {
+      wsRef.current?.close();
+      wsRef.current = null;
+      return;
+    }
+
+    let closed = false;
+    const connect = () => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const token = getMemoryAuthToken();
+      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws${qs}`);
+      wsRef.current = ws;
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (!msg?.event) return;
+          if (msg.event === 'notification:new' || msg.event === 'invite:replay') {
+            playDgpSfx(
+              msg.event === 'invite:replay' ? 'envelope' : 'notify',
+              appState.user.preferences.soundEnabled,
+              appState.user.preferences.sfxVolume,
+            );
+          }
+          loadFullState();
+        } catch {
+          // Ignore malformed WS message
+        }
+      };
+
+      ws.onclose = () => {
+        if (!closed) {
+          setTimeout(() => {
+            if (!closed) connect();
+          }, 3000);
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      wsRef.current?.close();
+    };
+  }, [appState?.user?.id, loadFullState]);
+
+  const handlePlaySfx = useCallback(
+    (kind: 'click' | 'envelope' | 'henshin' | 'dice') => {
+      const enabled = appState?.user.preferences.soundEnabled ?? true;
+      const vol = appState?.user.preferences.sfxVolume ?? 0.6;
+      playDgpSfx(kind, enabled, vol);
+    },
+    [appState?.user.preferences.soundEnabled, appState?.user.preferences.sfxVolume],
+  );
+
+  const handleToggleSoundFromInvite = async () => {
+    if (!appState) return;
+    const nextSound = !appState.user.preferences.soundEnabled;
+    await apiFetch('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        preferences: {
+          ...appState.user.preferences,
+          soundEnabled: nextSound,
+        },
+      }),
+    }).catch(() => {});
+    await loadFullState();
+  };
+
+  const handleCompleteInvite = async () => {
+    if (!appState) return;
+    await apiFetch('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        preferences: {
+          ...appState.user.preferences,
+          hasCompletedIntro: true,
+          introSeenCount: (appState.user.preferences.introSeenCount || 0) + 1,
+          lastInviteVersionSeen: appState.specialInvite.version,
+        },
+      }),
+    }).catch(() => {});
+    await loadFullState();
+  };
+
+  const handleLogout = async () => {
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setMemoryAuthToken(null);
+    setAppState(null);
+    setViewMode('spider_phone');
+    await refreshBootstrap();
+  };
+
+  const handleSaveIndicator = (status: 'saving' | 'saved' | 'error') => {
+    setSaveStatus(status);
+    if (status === 'saved') {
+      setTimeout(() => setSaveStatus('idle'), 2000);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#09090B] flex flex-col items-center justify-center gap-4 text-zinc-300">
+        <img
+          src="/assets/aistudio/image_057add12.png"
+          alt="Logo Desire Grand Prix"
+          referrerPolicy="no-referrer"
+          className="h-16 w-16 object-contain"
+        />
+        <div className="text-sm font-display">Sincronizando sistema Desire Grand Dungeon...</div>
+      </div>
+    );
+  }
+
+  // 1) FIRST SCREEN: Login / Cadastro / Bootstrap (NEVER show envelope before authentication)
+  if (!appState) {
+    return (
+      <AuthScreen
+        hasMaster={authStatus.hasMaster}
+        masterPasscodeConfigured={authStatus.masterPasscodeConfigured}
+        requireApproval={authStatus.requireApproval}
+        initialError={authError}
+        onClearError={() => setAuthError(null)}
+        onAuthenticated={refreshBootstrap}
+      />
+    );
+  }
+
+  // 2) SECOND SCREEN (POST-LOGIN): Interactive DGP Envelope for new users or Master-triggered replay
+  const needsEnvelopeIntro =
+    !autostart &&
+    (!appState.user.preferences.hasCompletedIntro ||
+      appState.specialInvite.version > (appState.user.preferences.lastInviteVersionSeen || 0));
+
+  if (needsEnvelopeIntro) {
+    return (
+      <InvitationFlow
+        userDisplayName={appState.user.displayName}
+        userRole={appState.user.role}
+        introSeenCount={appState.user.preferences.introSeenCount || 0}
+        specialInvite={appState.specialInvite}
+        rules={appState.rules}
+        soundEnabled={appState.user.preferences.soundEnabled}
+        onToggleSound={handleToggleSoundFromInvite}
+        onComplete={handleCompleteInvite}
+        onPlaySfx={(k) => handlePlaySfx(k)}
+      />
+    );
+  }
+
+  // Identify player's own character
+  const myCharacter =
+    appState.characters.find(
+      (c) => c.ownerUserId === appState.user.id && !c.isNpc,
+    ) || null;
+
+  // 3) EXCLUSIVE MASTER PANEL VIEW
+  if (appState.user.role === 'mestre' && viewMode === 'master_panel') {
+    return (
+      <MasterPanel
+        state={appState}
+        onReload={loadFullState}
+        onBackToSpiderPhone={() => setViewMode('spider_phone')}
+      />
+    );
+  }
+
+  // 4) PRIMARY SPIDER PHONE INTERFACE (with integrated Character Creation in Ficha when pending)
+  return (
+    <SpiderPhoneShell
+      state={appState}
+      myCharacter={myCharacter}
+      saveStatus={saveStatus}
+      onSaveIndicator={handleSaveIndicator}
+      onReload={loadFullState}
+      onLogout={handleLogout}
+      onOpenMasterPanel={() => setViewMode('master_panel')}
+      onPlaySfx={(k) => handlePlaySfx(k)}
+    />
+  );
+}
