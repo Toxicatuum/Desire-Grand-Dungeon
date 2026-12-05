@@ -1,4 +1,5 @@
-import Database from 'better-sqlite3';
+import type BetterSqlite3 from 'better-sqlite3';
+import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -70,35 +71,81 @@ export const DB_PATH = process.env.DGD_DB_PATH?.trim()
   ? path.resolve(process.env.DGD_DB_PATH.trim())
   : path.join(DATA_DIR, 'dgd.db');
 
-const dbDir = path.dirname(DB_PATH);
-if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true });
+type SqliteDatabase = BetterSqlite3.Database;
+type SqliteConstructor = typeof BetterSqlite3;
+
+const require = createRequire(import.meta.url);
+let _db: SqliteDatabase | null = null;
+let dbClosed = false;
+
+export function openDatabase(): SqliteDatabase {
+  if (_db && !dbClosed) {
+    return _db;
+  }
+
+  const dbDir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dbDir)) {
+    console.log(`[DGD DB] Criando diretório de dados SQLite: ${dbDir}`);
+    fs.mkdirSync(dbDir, { recursive: true });
+  }
+
+  try {
+    fs.accessSync(dbDir, fs.constants.R_OK | fs.constants.W_OK);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code || 'EACCES';
+    throw new Error(
+      `Sem permissão de leitura/escrita no diretório SQLite (${dbDir}) [${code}]. Se estiver usando Volume na Railway em /app/data, verifique RAILWAY_RUN_UID=0 ou o Dockerfile como root.`,
+    );
+  }
+
+  console.log(`[DGD DB] Carregando módulo nativo better-sqlite3 para ${DB_PATH}...`);
+  const Database = require('better-sqlite3') as SqliteConstructor;
+  const instance = new Database(DB_PATH);
+
+  try {
+    instance.pragma('journal_mode = WAL');
+  } catch (walErr) {
+    console.warn(
+      `[DGD DB WARN] Não foi possível ativar WAL (${(walErr as Error).message}); usando journal_mode=DELETE.`,
+    );
+    instance.pragma('journal_mode = DELETE');
+  }
+  instance.pragma('synchronous = NORMAL');
+  instance.pragma('busy_timeout = 5000');
+  instance.pragma('foreign_keys = ON');
+
+  _db = instance;
+  dbClosed = false;
+  return instance;
 }
 
-export const db = new Database(DB_PATH);
-db.pragma('journal_mode = WAL');
-db.pragma('synchronous = NORMAL');
-db.pragma('busy_timeout = 5000');
-db.pragma('foreign_keys = ON');
+export const db: SqliteDatabase = new Proxy({} as SqliteDatabase, {
+  get(_target, prop) {
+    const instance = openDatabase();
+    const value = Reflect.get(instance, prop, instance);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+});
 
-let dbClosed = false;
 export function closeDatabase(): void {
-  if (dbClosed) return;
+  if (!_db || dbClosed) return;
   dbClosed = true;
   try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
+    _db.pragma('wal_checkpoint(TRUNCATE)');
   } catch {
     // Ignore checkpoint errors during shutdown
   }
   try {
-    db.close();
+    _db.close();
   } catch {
     // Ignore double-close errors
   }
+  _db = null;
 }
 
 export function initDatabase() {
-  db.exec(`
+  const database = openDatabase();
+  database.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,

@@ -87,7 +87,18 @@ import type {
   UserRole,
 } from './src/rpg/types';
 
-initDatabase();
+process.on('uncaughtException', (err) => {
+  console.error('[DGD FATAL] Exceção não tratada durante inicialização/execução:', err?.stack || err?.message || err);
+  closeDatabase();
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? reason.stack || reason.message : String(reason);
+  console.error('[DGD FATAL] Promise rejeitada sem tratamento:', msg);
+  closeDatabase();
+  process.exit(1);
+});
 
 const app = express();
 app.set('trust proxy', 1);
@@ -2459,13 +2470,35 @@ app.get('/api/obs/state', (req, res) => {
 // ================= VITE DEV / PRODUCTION SERVING =================
 
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const parsedPort = Number(process.env.PORT);
+  const port = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
+  const isCompiledBundle = Boolean(process.argv[1]?.endsWith('server.mjs'));
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    process.env.DGD_RUNTIME === 'production' ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT_NAME || process.env.RAILWAY_SERVICE_ID) ||
+    isCompiledBundle;
+
+  console.log(
+    `[DGD Boot 1/6] Processo Node iniciado (node=${process.version}, mode=${isProd ? 'production' : 'development'}, pid=${process.pid}, port=${port})`,
+  );
+  console.log(
+    `[DGD Boot 2/6] Diretório de dados resolvido (DATA_DIR=${DATA_DIR}, DB_PATH=${DB_PATH})`,
+  );
+
   if (isProd && !getConfiguredMasterPasscode()) {
     console.warn(
       '[DGD WARNING] DGD_MASTER_PASSCODE não definida. O primeiro acesso poderá reivindicar a conta de Mestre sem código do servidor.',
     );
   }
 
+  console.log('[DGD Boot 3/6] Inicializando SQLite (better-sqlite3)...');
+  initDatabase();
+  console.log('[DGD Boot 4/6] Schema e seed SQLite verificados com sucesso.');
+
+  console.log(
+    `[DGD Boot 5/6] Configurando Express, WebSocket e frontend (${isProd ? 'dist estático' : 'Vite dev'})...`,
+  );
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2478,7 +2511,7 @@ async function startServer() {
     const indexHtml = path.join(distDir, 'index.html');
     if (!fs.existsSync(indexHtml)) {
       throw new Error(
-        `Build de produção não encontrado em ${indexHtml}. Execute "npm run build" antes de "npm start".`,
+        `Build de produção não encontrado em ${indexHtml}. Execute "npm run build" antes de iniciar o servidor.`,
       );
     }
     app.use('/api', (_req, res) => {
@@ -2495,11 +2528,20 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  server.listen(port, '0.0.0.0', () => {
-    console.log(
-      `Desire Grand Dungeon (${isProd ? 'production' : 'development'}) listening on http://0.0.0.0:${port} | SQLite: ${DB_PATH} (dir: ${DATA_DIR})`,
-    );
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', (err) => {
+      reject(err);
+    });
+    server.listen(port, '0.0.0.0', () => {
+      console.log(
+        `[DGD Boot 6/6] Desire Grand Dungeon (${isProd ? 'production' : 'development'}) listening on http://0.0.0.0:${port} | SQLite: ${DB_PATH} (dir: ${DATA_DIR})`,
+      );
+      resolve();
+    });
+  });
+
+  server.on('error', (err) => {
+    console.error('[DGD HTTP ERROR]', err?.message || err);
   });
 }
 
@@ -2536,7 +2578,7 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 startServer().catch((err) => {
-  console.error('[DGD FATAL]', err);
+  console.error('[DGD FATAL] Falha na inicialização do servidor:', err?.stack || err?.message || err);
   closeDatabase();
   process.exit(1);
 });

@@ -5,15 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "exec env NODE_ENV=production tsx server.ts",
-    "build": "vite build",
+    "start": "NODE_ENV=production node dist/server.mjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
   },
   "engines": {
-    "node": ">=20 <23"
+    "node": ">=22 <23"
   },
+  "trustedDependencies": [
+    "better-sqlite3"
+  ],
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
