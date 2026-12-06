@@ -565,11 +565,7 @@ export function SpiderPhoneShell({
         <main className="space-y-5 min-w-0">
           {state.combat.isActive && (
             <Suspense fallback={null}>
-              {state.combat.isActive && (
-          <Suspense fallback={null}>
-            <LiveCombatBanner state={state} />
-          </Suspense>
-        )}
+              <LiveCombatBanner state={state} />
             </Suspense>
           )}
           <AnimatePresence mode="wait">
@@ -591,7 +587,11 @@ export function SpiderPhoneShell({
       ) : (
       {/* MOBILE LAYOUT (< 1024px): Authentic Spider Phone Device Home & Animated App Views */}
       <div className="flex-1 flex flex-col pb-20 px-4 py-4 space-y-4">
-        <LiveCombatBanner state={state} />
+        {state.combat.isActive && (
+          <Suspense fallback={null}>
+            <LiveCombatBanner state={state} />
+          </Suspense>
+        )}
 
         <AnimatePresence mode="wait">
           {mobileScreen === 'home' ? (
