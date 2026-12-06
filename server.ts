@@ -108,6 +108,22 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
 
+// Lightweight API timing diagnostics. This adds no database writes and lets
+// Railway logs reveal slow routes and unusually large JSON responses.
+app.use('/api', (req, res, next) => {
+  const startedAt = process.hrtime.bigint();
+  res.on('finish', () => {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+    const responseBytes = Number(res.getHeader('content-length') || 0);
+    if (durationMs >= 80 || req.path === '/state') {
+      console.info(
+        `[DGD PERF] ${req.method} ${req.path} ${res.statusCode} ${durationMs.toFixed(1)}ms ${responseBytes}B`,
+      );
+    }
+  });
+  next();
+});
+
 // CORS hardening: no wildcard on authenticated endpoints
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) {
