@@ -237,6 +237,34 @@ function MainCampaignApp() {
             return;
           }
 
+          if (msg.event === 'calendar:update') {
+            const calendarEvent = msg.payload as AppStatePayload['calendarEvents'][number];
+            if (calendarEvent?.id) {
+              setAppState((current) => {
+                if (!current) return current;
+                const existingIndex = current.calendarEvents.findIndex((item) => item.id === calendarEvent.id);
+                const calendarEvents = [...current.calendarEvents];
+                if (existingIndex >= 0) calendarEvents[existingIndex] = calendarEvent;
+                else calendarEvents.push(calendarEvent);
+                calendarEvents.sort(
+                  (a, b) => new Date(a.dateIso).getTime() - new Date(b.dateIso).getTime(),
+                );
+                return { ...current, calendarEvents };
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'calendar:delete') {
+            const id = msg.payload?.id;
+            if (id) {
+              setAppState((current) => current
+                ? { ...current, calendarEvents: current.calendarEvents.filter((item) => item.id !== id) }
+                : current);
+            }
+            return;
+          }
+
           if (msg.event === 'notification:new') {
             const notification = msg.payload;
             if (notification?.id) {
