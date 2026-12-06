@@ -106,7 +106,6 @@ export function CharacterSheetApp({
         body: JSON.stringify(patch),
       });
       onSaveIndicator('saved');
-      await onReload();
     } catch (err) {
       onSaveIndicator('error');
       setError((err as Error).message);
