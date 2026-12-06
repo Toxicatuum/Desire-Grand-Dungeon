@@ -44,8 +44,19 @@ function MainCampaignApp() {
   const [viewMode, setViewMode] = useState<'spider_phone' | 'master_panel'>('spider_phone');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const wsRef = useRef<WebSocket | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
 
   const loadFullState = useCallback(async () => {
+    // Keep one state request at a time. If events arrive during a request,
+    // perform at most one follow-up sync instead of spawning overlapping requests.
+    if (syncInFlightRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+
+    syncInFlightRef.current = true;
     try {
       const state = await apiFetch<AppStatePayload>('/api/state');
       setAuthError(null);
@@ -57,8 +68,24 @@ function MainCampaignApp() {
       if (status === 403) {
         setAuthError((err as Error).message);
       }
+    } finally {
+      syncInFlightRef.current = false;
+      if (syncQueuedRef.current) {
+        syncQueuedRef.current = false;
+        scheduleStateSync();
+      }
     }
   }, []);
+
+  // Coalesce bursts of WebSocket events (for example, a combat action that
+  // emits several related updates) into one campaign-state refresh.
+  const scheduleStateSync = useCallback(() => {
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      void loadFullState();
+    }, 300);
+  }, [loadFullState]);
 
   const refreshBootstrap = useCallback(async () => {
     setLoading(true);
@@ -128,7 +155,7 @@ function MainCampaignApp() {
               appState.user.preferences.sfxVolume,
             );
           }
-          loadFullState();
+          scheduleStateSync();
         } catch {
           // Ignore malformed WS message
         }
@@ -148,7 +175,7 @@ function MainCampaignApp() {
       closed = true;
       wsRef.current?.close();
     };
-  }, [appState?.user?.id, loadFullState]);
+  }, [appState?.user?.id, scheduleStateSync]);
 
   const handlePlaySfx = useCallback(
     (kind: 'click' | 'envelope' | 'henshin' | 'dice') => {
