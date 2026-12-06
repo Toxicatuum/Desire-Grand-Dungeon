@@ -60,7 +60,6 @@ export function MessagesApp({
       setText('');
       setImageUrl('');
       onSaveIndicator('saved');
-      await onReload();
     } catch (err) {
       onSaveIndicator('error');
       setError((err as Error).message);

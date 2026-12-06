@@ -61,12 +61,10 @@ function MasterCombatTab({
         enemyIds: selectedEnemies,
       }),
     });
-    await onReload();
   };
 
   const handleNextTurn = async () => {
     await apiFetch('/api/master/combat/next-turn', { method: 'POST' });
-    await onReload();
   };
 
   const handleAction = async (participantId: string, pvDelta: number, peDelta = 0) => {
@@ -74,12 +72,10 @@ function MasterCombatTab({
       method: 'POST',
       body: JSON.stringify({ participantId, pvDelta, peDelta }),
     });
-    await onReload();
   };
 
   const handleEndCombat = async () => {
     await apiFetch('/api/master/combat/end', { method: 'POST' });
-    await onReload();
   };
 
   return (
