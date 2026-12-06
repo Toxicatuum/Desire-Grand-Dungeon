@@ -289,6 +289,28 @@ export function initDatabase() {
     );
   `);
 
+  // Cover the ordering/filtering patterns used by the campaign bootstrap and
+  // chat/notification feeds. IF NOT EXISTS keeps this safe for existing Railway
+  // volumes and makes the migration idempotent.
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_characters_updated_at
+      ON characters(updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_inventory_character_updated
+      ON inventory(character_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_chat_messages_channel_created
+      ON chat_messages(channel_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+      ON notifications(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_created
+      ON notifications(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_dice_rolls_created
+      ON dice_rolls(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created
+      ON audit_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reset_requests_created
+      ON password_reset_requests(created_at DESC);
+  `);
+
   seedInitialDataIfEmpty();
 }
 
