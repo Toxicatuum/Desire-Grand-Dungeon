@@ -156,6 +156,81 @@ function MainCampaignApp() {
             );
           }
 
+          // High-frequency events update only their own state slice. Avoid
+          // fetching and rebuilding the complete campaign payload for chat,
+          // dice, combat and character changes.
+          if (msg.event === 'chat:message') {
+            const message = msg.payload;
+            if (message?.id && message?.channelId) {
+              setAppState((current) => {
+                if (!current || !current.messagesByChannel[message.channelId]) return current;
+                const existing = current.messagesByChannel[message.channelId];
+                if (existing.some((item) => item.id === message.id)) return current;
+                return {
+                  ...current,
+                  messagesByChannel: {
+                    ...current.messagesByChannel,
+                    [message.channelId]: [...existing, message].slice(-100),
+                  },
+                };
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'dice:roll' || msg.event === 'dice:update') {
+            const roll = msg.payload;
+            if (roll?.id) {
+              setAppState((current) => {
+                if (!current) return current;
+                const withoutRoll = current.diceRolls.filter((item) => item.id !== roll.id);
+                return { ...current, diceRolls: [roll, ...withoutRoll].slice(0, 60) };
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'combat:update') {
+            setAppState((current) => current ? { ...current, combat: msg.payload } : current);
+            return;
+          }
+
+          if (msg.event === 'character:update') {
+            const character = msg.payload;
+            if (character?.id) {
+              setAppState((current) => {
+                if (!current) return current;
+                const index = current.characters.findIndex((item) => item.id === character.id);
+                const characters = [...current.characters];
+                if (index >= 0) characters[index] = character;
+                else characters.unshift(character);
+                return { ...current, characters };
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'character:delete') {
+            const id = msg.payload?.id;
+            if (id) {
+              setAppState((current) => current
+                ? { ...current, characters: current.characters.filter((item) => item.id !== id) }
+                : current);
+            }
+            return;
+          }
+
+          if (msg.event === 'notification:new') {
+            const notification = msg.payload;
+            if (notification?.id) {
+              setAppState((current) => {
+                if (!current || current.notifications.some((item) => item.id === notification.id)) return current;
+                return { ...current, notifications: [notification, ...current.notifications].slice(0, 100) };
+              });
+            }
+            return;
+          }
+
           // Presence is frequent (connect/disconnect/profile status). Patch the
           // small user slice locally instead of reloading the entire campaign.
           if (msg.event === 'presence:update') {
