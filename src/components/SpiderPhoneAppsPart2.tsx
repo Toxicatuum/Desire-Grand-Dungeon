@@ -1187,19 +1187,12 @@ export function DiceRollerApp({
 }
 
 /* ================= CALENDÁRIO ================= */
-export function CalendarApp({
-  state,
-  onReload,
-}: {
-  state: AppStatePayload;
-  onReload: () => Promise<void>;
-}) {
+export function CalendarApp({ state }: { state: AppStatePayload }) {
   const handleRsvp = async (eventId: string, status: 'confirmado' | 'talvez' | 'ausente') => {
     await apiFetch(`/api/calendar/${eventId}/rsvp`, {
       method: 'POST',
       body: JSON.stringify({ status }),
     });
-    await onReload();
   };
 
   return (
