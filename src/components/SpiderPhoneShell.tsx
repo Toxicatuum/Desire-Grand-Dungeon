@@ -483,7 +483,6 @@ export function SpiderPhoneShell({
           </div>
         </nav>
       </div>
-      )}
     </div>
   );
 
