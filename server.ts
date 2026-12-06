@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
+import compression from 'compression';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -106,6 +107,8 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express();
 app.set('trust proxy', 1);
+// Compress JSON and static text assets to reduce transfer time for all campaign members.
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '10mb' }));
 
 // Lightweight API timing diagnostics. This adds no database writes and lets
