@@ -345,7 +345,7 @@ export function SpiderPhoneShell({
           />
         );
       case 'calendario':
-        return <CalendarApp state={state} onReload={onReload} />;
+        return <CalendarApp state={state} />;
       case 'notificacoes':
         return <NotificationsApp state={state} onReload={onReload} />;
       case 'desejos':
