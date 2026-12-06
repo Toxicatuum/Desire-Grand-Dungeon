@@ -155,6 +155,41 @@ function MainCampaignApp() {
               appState.user.preferences.sfxVolume,
             );
           }
+
+          // Presence is frequent (connect/disconnect/profile status). Patch the
+          // small user slice locally instead of reloading the entire campaign.
+          if (msg.event === 'presence:update') {
+            const payload = msg.payload ?? {};
+            setAppState((current) => {
+              if (!current) return current;
+              const updatedUser = payload.user;
+              const userId = payload.userId ?? updatedUser?.id;
+              if (!userId) return current;
+              const users = current.users.map((item) =>
+                item.id === userId
+                  ? {
+                      ...item,
+                      ...(updatedUser
+                        ? {
+                            username: updatedUser.username,
+                            displayName: updatedUser.displayName,
+                            avatarUrl: updatedUser.avatarUrl,
+                            role: updatedUser.role,
+                            status: updatedUser.status,
+                          }
+                        : { status: payload.status }),
+                    }
+                  : item,
+              );
+              const user =
+                current.user.id === userId && updatedUser
+                  ? { ...current.user, ...updatedUser }
+                  : current.user;
+              return { ...current, users, user };
+            });
+            return;
+          }
+
           scheduleStateSync();
         } catch {
           // Ignore malformed WS message
@@ -174,6 +209,10 @@ function MainCampaignApp() {
     return () => {
       closed = true;
       wsRef.current?.close();
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
     };
   }, [appState?.user?.id, scheduleStateSync]);
 
