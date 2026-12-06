@@ -584,7 +584,6 @@ export function SpiderPhoneShell({
         </main>
       </div>
       ) : (
-      {/* MOBILE LAYOUT (< 1024px): Authentic Spider Phone Device Home & Animated App Views */}
       <div className="flex-1 flex flex-col pb-20 px-4 py-4 space-y-4">
         {state.combat.isActive && (
           <Suspense fallback={null}>
