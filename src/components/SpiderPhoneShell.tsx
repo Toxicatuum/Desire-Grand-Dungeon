@@ -565,7 +565,11 @@ export function SpiderPhoneShell({
         <main className="space-y-5 min-w-0">
           {state.combat.isActive && (
             <Suspense fallback={null}>
-              <LiveCombatBanner state={state} />
+              {state.combat.isActive && (
+          <Suspense fallback={null}>
+            <LiveCombatBanner state={state} />
+          </Suspense>
+        )}
             </Suspense>
           )}
           <AnimatePresence mode="wait">
@@ -657,6 +661,7 @@ export function SpiderPhoneShell({
           ))}
         </nav>
       </div>
+      )}
     </div>
   );
 }
