@@ -93,12 +93,14 @@ export function InvitationFlow({
       <header className="relative z-20 w-full border-b border-white/10 bg-[#09090B]/90 backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/assets/aistudio/image_057add12.png"
-              alt="Logo oficial Desire Grand Prix"
-              referrerPolicy="no-referrer"
-              className="h-8 w-8 object-contain shrink-0"
-            />
+            <div className="h-9 w-9 p-1 rounded-full bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center shrink-0">
+              <img
+                src="/assets/aistudio/image_057add12.png"
+                alt="Logo oficial Desire Grand Prix"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
             <div className="min-w-0">
               <div className="font-display font-bold text-sm sm:text-base text-white truncate">
                 Desire Grand Dungeon
@@ -206,12 +208,14 @@ export function InvitationFlow({
                     transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
                     className="pointer-events-none absolute inset-x-6 top-4 bottom-8 z-10 rounded-lg bg-gradient-to-b from-zinc-100 via-white to-zinc-200 border-2 border-[#D4AF37] shadow-[0_0_30px_rgba(212,175,55,0.45)] p-4 flex flex-col items-center justify-center text-zinc-900"
                   >
-                    <img
-                      src="/assets/aistudio/image_057add12.png"
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="h-9 w-9 object-contain mb-1.5"
-                    />
+                    <div className="h-10 w-10 p-1 rounded-full bg-black border border-[#D4AF37]/60 overflow-hidden flex items-center justify-center mb-1.5">
+                      <img
+                        src="/assets/aistudio/image_057add12.png"
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                     <div className="text-[10px] uppercase tracking-[0.22em] font-bold text-[#9a7611]">
                       Desire Grand Prix
                     </div>
@@ -257,7 +261,7 @@ export function InvitationFlow({
                         }}
                       />
                       {/* Official DGP Seal at tip of flap */}
-                      <div className="absolute left-1/2 bottom-1 -translate-x-1/2 translate-y-1/2 w-12 h-12 rounded-full bg-zinc-950 border-2 border-[#F5C542] shadow-[0_0_18px_rgba(212,175,55,0.65)] flex items-center justify-center p-1.5">
+                      <div className="absolute left-1/2 bottom-1 -translate-x-1/2 translate-y-1/2 w-12 h-12 p-1.5 rounded-full bg-black border-2 border-[#F5C542] shadow-[0_0_18px_rgba(212,175,55,0.65)] overflow-hidden flex items-center justify-center">
                         <img
                           src="/assets/aistudio/image_057add12.png"
                           alt=""

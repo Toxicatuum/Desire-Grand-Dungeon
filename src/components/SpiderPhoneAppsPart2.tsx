@@ -2,16 +2,20 @@ import React, { useState } from 'react';
 import {
   Bell,
   Calendar as CalendarIcon,
+  Check,
   Dices,
+  Image as ImageIcon,
   Lock,
   Plus,
   Send,
   Shield,
   Sparkles,
   Swords,
+  Trash2,
+  Upload,
   Zap,
 } from 'lucide-react';
-import { apiFetch, type AppStatePayload } from '../lib/api';
+import { apiFetch, uploadImageFile, type AppStatePayload } from '../lib/api';
 import {
   getAttributeRankLabel,
   getCharacterCategoryLabel,
@@ -21,9 +25,11 @@ import {
   DIFFICULTY_TABLE,
   isRiderCategory,
   resolveCharacterCategory,
+  resolveCharacterEquippedBuckles,
 } from '../rpg/rules';
+import { getDriverVisualInfo } from '../rpg/driverAssets';
 import type { Attributes, Character, DiceRollRecord } from '../rpg/types';
-import { AvatarImage, DiamondStat } from './DgpVisuals';
+import { AvatarImage, DiamondStat, DriverArtwork } from './DgpVisuals';
 
 /* ================= FICHA DE PERSONAGEM ================= */
 export function CharacterSheetApp({
@@ -75,6 +81,21 @@ export function CharacterSheetApp({
     peMax: stats.peMax,
     defense: stats.defense,
   };
+  const driverVisual = getDriverVisualInfo(char.driver, char.isTransformed, char.driverImageUrl);
+  const equippedBuckles = resolveCharacterEquippedBuckles(char, state.buckles);
+  const ownedBuckleIds = new Set(
+    state.inventory
+      .filter((i) => i.characterId === char.id && i.buckleId)
+      .map((i) => i.buckleId as string),
+  );
+  const selectableBuckles =
+    state.user.role === 'mestre'
+      ? state.buckles
+      : state.buckles.filter(
+          (b) =>
+            ownedBuckleIds.has(b.id) ||
+            (activeForm?.equippedBuckleIds || []).includes(b.id),
+        );
 
   const updateChar = async (patch: Record<string, unknown>) => {
     setError(null);
@@ -376,6 +397,259 @@ export function CharacterSheetApp({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Equipamentos do Rider: Driver, ID Core e Buckles Equipados */}
+          <div className="bg-zinc-950 border border-white/10 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display font-bold text-base text-white">
+                Equipamentos do Rider (Driver, ID Core e Buckles)
+              </h3>
+              <span className="text-[11px] text-zinc-400">
+                Sincronizado em tempo real com o OBS
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              {/* Driver Card */}
+              <div className="p-3.5 bg-zinc-900/70 border border-white/10 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">{driverVisual.label}</span>
+                  <span
+                    className={`px-2 py-0.5 text-[10px] font-mono font-bold rounded ${
+                      char.isTransformed
+                        ? 'bg-[#D4AF37]/20 text-[#F5C542] border border-[#D4AF37]/50'
+                        : 'bg-zinc-800 text-zinc-300 border border-white/10'
+                    }`}
+                  >
+                    {driverVisual.badge}
+                  </span>
+                </div>
+                <div className="h-24 rounded-lg bg-zinc-950 border border-white/10 flex items-center justify-center overflow-hidden p-2">
+                  <DriverArtwork
+                    driver={char.driver}
+                    isTransformed={char.isTransformed}
+                    customDriverImageUrl={char.driverImageUrl}
+                    accentColor={char.riderColor || '#D4AF37'}
+                  />
+                </div>
+                {state.user.role === 'mestre' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <label className="cursor-pointer px-2.5 py-1 text-[11px] bg-zinc-800 hover:bg-zinc-700 border border-white/15 rounded text-zinc-200 inline-flex items-center gap-1">
+                      <Upload className="w-3 h-3 text-[#F5C542]" aria-hidden="true" />
+                      Driver Custom
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const url = await uploadImageFile(file);
+                            await updateChar({ driverImageUrl: url });
+                          } catch (err) {
+                            setError((err as Error).message);
+                          }
+                        }}
+                      />
+                    </label>
+                    {char.driverImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => updateChar({ driverImageUrl: '' })}
+                        className="px-2 py-1 text-[11px] text-red-300 hover:underline"
+                      >
+                        Usar padrão
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ID Core Card */}
+              <div className="p-3.5 bg-zinc-900/70 border border-white/10 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">
+                    ID Core · {char.idCoreSymbol || char.riderMotif || 'DGP'}
+                  </span>
+                  <span
+                    className="w-3 h-3 rounded-full border border-white/30"
+                    style={{ backgroundColor: char.riderColor || '#D4AF37' }}
+                  />
+                </div>
+                <div className="h-24 rounded-lg bg-zinc-950 border border-white/10 flex items-center justify-center overflow-hidden p-2">
+                  {char.idCoreImageUrl ? (
+                    <img
+                      src={char.idCoreImageUrl}
+                      alt={`ID Core ${char.riderName}`}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <div
+                      className="w-16 h-16 hex-clip flex items-center justify-center p-[2px]"
+                      style={{ backgroundColor: char.riderColor || '#D4AF37' }}
+                    >
+                      <div className="w-full h-full hex-clip bg-zinc-900 flex flex-col items-center justify-center px-1 text-center">
+                        <span className="font-display font-bold text-[11px] text-white leading-tight truncate max-w-full">
+                          {char.idCoreSymbol || char.riderMotif || 'DGP'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {canEdit && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <label className="cursor-pointer px-2.5 py-1 text-[11px] bg-zinc-800 hover:bg-zinc-700 border border-white/15 rounded text-zinc-200 inline-flex items-center gap-1">
+                      <Upload className="w-3 h-3 text-[#F5C542]" aria-hidden="true" />
+                      {char.idCoreImageUrl ? 'Trocar ID Core' : 'Enviar ID Core'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const url = await uploadImageFile(file);
+                            await updateChar({ idCoreImageUrl: url });
+                          } catch (err) {
+                            setError((err as Error).message);
+                          }
+                        }}
+                      />
+                    </label>
+                    {char.idCoreImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => updateChar({ idCoreImageUrl: '' })}
+                        className="px-2 py-1 text-[11px] text-red-300 hover:underline inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Buckles atualmente equipados */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-zinc-300">
+                Buckles Equipados em {activeForm?.name || 'Forma Ativa'} ({equippedBuckles.length})
+              </div>
+              {equippedBuckles.length === 0 ? (
+                <div className="p-3 bg-zinc-900/50 border border-white/10 rounded-lg text-xs text-zinc-500">
+                  Nenhum Buckle acoplado no momento.
+                </div>
+              ) : (
+                <div
+                  className={`grid gap-2.5 ${
+                    equippedBuckles.length === 1 ? 'grid-cols-1' : 'sm:grid-cols-2'
+                  }`}
+                >
+                  {equippedBuckles.map((b, idx) => (
+                    <div
+                      key={`${b.id}-${idx}`}
+                      className="p-2.5 bg-zinc-900 border border-[#D4AF37]/40 rounded-lg flex items-center gap-3"
+                    >
+                      <div className="w-12 h-12 rounded-lg bg-zinc-950 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                        {b.imageUrl ? (
+                          <img
+                            src={b.imageUrl}
+                            alt={b.name}
+                            className="w-full h-full object-contain p-0.5"
+                          />
+                        ) : (
+                          <ImageIcon className="w-5 h-5 text-zinc-600" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-white truncate">{b.name}</div>
+                        <div className="text-[11px] text-[#F5C542]">
+                          {idx === 0 ? 'Slot Principal' : idx === 1 ? 'Slot Secundário' : b.category}
+                        </div>
+                      </div>
+                      {canEdit && activeForm && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updatedForms = char.forms.map((f) =>
+                              f.id === activeForm.id
+                                ? {
+                                    ...f,
+                                    equippedBuckleIds: f.equippedBuckleIds.filter((id) => id !== b.id),
+                                  }
+                                : f,
+                            );
+                            void updateChar({
+                              forms: updatedForms,
+                              historyNote: `Desequipou Buckle: ${b.name}`,
+                            });
+                          }}
+                          className="px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/50 border border-red-500/30 rounded"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {canEdit && activeForm && selectableBuckles.length > 0 && (
+                <div className="pt-2 border-t border-white/10 space-y-2">
+                  <div className="text-[11px] text-zinc-400">
+                    Acoplar / Alternar Buckles disponíveis na forma ativa:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {selectableBuckles.map((b) => {
+                      const isEquipped = activeForm.equippedBuckleIds.includes(b.id);
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => {
+                            const nextIds = isEquipped
+                              ? activeForm.equippedBuckleIds.filter((id) => id !== b.id)
+                              : [...activeForm.equippedBuckleIds, b.id];
+                            const updatedForms = char.forms.map((f) =>
+                              f.id === activeForm.id
+                                ? { ...f, equippedBuckleIds: nextIds }
+                                : f,
+                            );
+                            void updateChar({
+                              forms: updatedForms,
+                              historyNote: isEquipped
+                                ? `Desequipou Buckle: ${b.name}`
+                                : `Equipou Buckle: ${b.name}`,
+                            });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs inline-flex items-center gap-2 transition-colors ${
+                            isEquipped
+                              ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-white font-semibold'
+                              : 'bg-zinc-900 border-white/10 text-zinc-300 hover:border-white/30'
+                          }`}
+                        >
+                          {b.imageUrl && (
+                            <img
+                              src={b.imageUrl}
+                              alt=""
+                              className="w-4 h-4 object-contain rounded-sm"
+                            />
+                          )}
+                          <span>{b.name}</span>
+                          {isEquipped && <Check className="w-3 h-3 text-[#F5C542]" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

@@ -11,7 +11,7 @@ import {
   SEED_ENEMIES,
   SEED_MISSIONS,
 } from '../rpg/seedData';
-import { DEFAULT_CAMPAIGN_CONFIG } from '../rpg/rules';
+import { DEFAULT_CAMPAIGN_CONFIG, DEFAULT_STREAMER_SETTINGS } from '../rpg/rules';
 import type {
   Announcement,
   BuckleItem,
@@ -70,6 +70,7 @@ export const DATA_DIR = resolveDataDir();
 export const DB_PATH = process.env.DGD_DB_PATH?.trim()
   ? path.resolve(process.env.DGD_DB_PATH.trim())
   : path.join(DATA_DIR, 'dgd.db');
+export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 type SqliteDatabase = BetterSqlite3.Database;
 type SqliteConstructor = typeof BetterSqlite3;
@@ -96,6 +97,10 @@ export function openDatabase(): SqliteDatabase {
     throw new Error(
       `Sem permissão de leitura/escrita no diretório SQLite (${dbDir}) [${code}]. Se estiver usando Volume na Railway em /app/data, verifique RAILWAY_RUN_UID=0 ou o Dockerfile como root.`,
     );
+  }
+
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
 
   console.log(`[DGD DB] Carregando módulo nativo better-sqlite3 para ${DB_PATH}...`);
@@ -315,20 +320,7 @@ function seedInitialDataIfEmpty() {
   // Streamer settings
   const hasStreamer = db.prepare('SELECT 1 FROM campaign_state WHERE key = ?').get('streamer');
   if (!hasStreamer) {
-    const initialStreamer: StreamerOverlaySettings = {
-      scene: 'Cena de Jogo',
-      showMainHud: true,
-      showPlayersHud: true,
-      showCombat: true,
-      showTurnOrder: true,
-      showDice: true,
-      showScoreboard: true,
-      showAnnouncements: true,
-      showMissionInfo: true,
-      autoShowDiceOnRoll: true,
-      featuredCharacterId: null,
-      activeEvent: null,
-    };
+    const initialStreamer: StreamerOverlaySettings = { ...DEFAULT_STREAMER_SETTINGS };
     db.prepare('INSERT INTO campaign_state (key, value_json, updated_at) VALUES (?, ?, ?)').run(
       'streamer',
       JSON.stringify(initialStreamer),

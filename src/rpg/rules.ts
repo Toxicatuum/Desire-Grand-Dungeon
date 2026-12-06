@@ -1,6 +1,7 @@
 import type {
   Ability,
   Attributes,
+  BuckleItem,
   CampaignConfig,
   Character,
   CharacterCategory,
@@ -8,6 +9,7 @@ import type {
   DriverType,
   Mission,
   RiderForm,
+  StreamerOverlaySettings,
   UserRole,
 } from './types';
 
@@ -352,4 +354,109 @@ export function sanitizeMissionForObs(mission: Mission): Mission | null {
     return null;
   }
   return mission;
+}
+
+export type NormalizedStreamerSettings = Required<StreamerOverlaySettings>;
+
+export const DEFAULT_STREAMER_SETTINGS: NormalizedStreamerSettings = {
+  scene: 'Cena de Jogo',
+  showMainHud: true,
+  showPlayersHud: true,
+  showPvOverlay: true,
+  showEquipmentOverlay: true,
+  showCombat: true,
+  showTurnOrder: true,
+  showDice: true,
+  showScoreboard: true,
+  showAnnouncements: true,
+  showMissionInfo: true,
+  autoShowDiceOnRoll: true,
+  featuredCharacterId: null,
+  selectedCharacterIds: [],
+  pvBarOrientation: 'horizontal',
+  overlayScale: 'normal',
+  overlayPosition: 'top-left',
+  overlayLayout: 'row',
+  activeEvent: null,
+};
+
+export function normalizeStreamerSettings(
+  raw?: Partial<StreamerOverlaySettings> | null,
+): NormalizedStreamerSettings {
+  const r = raw ?? {};
+  const pvBarOrientation =
+    r.pvBarOrientation === 'vertical' || r.pvBarOrientation === 'numeric'
+      ? r.pvBarOrientation
+      : 'horizontal';
+  const overlayScale =
+    r.overlayScale === 'compact' || r.overlayScale === 'large' ? r.overlayScale : 'normal';
+  const overlayPosition =
+    r.overlayPosition === 'top-right' ||
+    r.overlayPosition === 'bottom-left' ||
+    r.overlayPosition === 'bottom-right' ||
+    r.overlayPosition === 'center'
+      ? r.overlayPosition
+      : 'top-left';
+  const overlayLayout =
+    r.overlayLayout === 'column' || r.overlayLayout === 'grid' ? r.overlayLayout : 'row';
+
+  return {
+    scene: r.scene || DEFAULT_STREAMER_SETTINGS.scene,
+    showMainHud: r.showMainHud ?? true,
+    showPlayersHud: r.showPlayersHud ?? true,
+    showPvOverlay: r.showPvOverlay ?? true,
+    showEquipmentOverlay: r.showEquipmentOverlay ?? true,
+    showCombat: r.showCombat ?? true,
+    showTurnOrder: r.showTurnOrder ?? true,
+    showDice: r.showDice ?? true,
+    showScoreboard: r.showScoreboard ?? true,
+    showAnnouncements: r.showAnnouncements ?? true,
+    showMissionInfo: r.showMissionInfo ?? true,
+    autoShowDiceOnRoll: r.autoShowDiceOnRoll ?? true,
+    featuredCharacterId: r.featuredCharacterId ?? null,
+    selectedCharacterIds: Array.isArray(r.selectedCharacterIds)
+      ? r.selectedCharacterIds.map(String).filter(Boolean)
+      : [],
+    pvBarOrientation,
+    overlayScale,
+    overlayPosition,
+    overlayLayout,
+    activeEvent: r.activeEvent ?? null,
+  };
+}
+
+/**
+ * Returns ONLY the Buckles currently equipped on the character's active form.
+ * Never returns unequipped inventory items.
+ */
+export function resolveCharacterEquippedBuckles(
+  char: Pick<Character, 'activeFormId' | 'forms'>,
+  bucklesCatalog: BuckleItem[],
+): BuckleItem[] {
+  const activeForm = char.forms.find((f) => f.id === char.activeFormId) || char.forms[0];
+  if (!activeForm || !Array.isArray(activeForm.equippedBuckleIds)) {
+    return [];
+  }
+  const byId = new Map(bucklesCatalog.map((b) => [b.id, b]));
+  const result: BuckleItem[] = [];
+  for (const id of activeForm.equippedBuckleIds) {
+    const found = byId.get(id);
+    if (found) {
+      result.push(found);
+    }
+  }
+  return result;
+}
+
+export function filterCharactersForObsOverlay<T extends Pick<Character, 'id' | 'archived'>>(
+  characters: T[],
+  selectedCharacterIds?: string[],
+): T[] {
+  const nonArchived = characters.filter((c) => !c.archived);
+  if (!selectedCharacterIds || selectedCharacterIds.length === 0) {
+    return nonArchived;
+  }
+  const allowed = new Set(selectedCharacterIds);
+  const filtered = nonArchived.filter((c) => allowed.has(c.id));
+  return filtered.length > 0 ? filtered : nonArchived;
 }

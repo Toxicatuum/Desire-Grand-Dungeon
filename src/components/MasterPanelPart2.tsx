@@ -781,12 +781,14 @@ export function MasterPanel({
     <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col">
       <header className="border-b border-white/10 bg-zinc-950/95 px-6 h-14 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <img
-            src="/assets/aistudio/image_057add12.png"
-            alt="Logo DGP"
-            referrerPolicy="no-referrer"
-            className="h-8 w-8 object-contain"
-          />
+          <div className="h-8 w-8 p-1 rounded-full bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/image_057add12.png"
+              alt="Logo DGP"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain"
+            />
+          </div>
           <span className="font-display font-bold text-base text-white">
             Painel do Mestre · {state.config.campaignName}
           </span>

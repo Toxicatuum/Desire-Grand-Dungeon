@@ -213,12 +213,14 @@ function MainCampaignApp() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#09090B] flex flex-col items-center justify-center gap-4 text-zinc-300">
-        <img
-          src="/assets/aistudio/image_057add12.png"
-          alt="Logo Desire Grand Prix"
-          referrerPolicy="no-referrer"
-          className="h-16 w-16 object-contain"
-        />
+        <div className="h-16 w-16 p-2 rounded-full bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center">
+          <img
+            src="/assets/aistudio/image_057add12.png"
+            alt="Logo Desire Grand Prix"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-contain"
+          />
+        </div>
         <div className="text-sm font-display">Sincronizando sistema Desire Grand Dungeon...</div>
       </div>
     );

@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Dices, Megaphone, ScrollText, Shield, Swords } from 'lucide-react';
-import { calculateDerivedStats, getEffectiveAttributes } from '../rpg/rules';
+import { OFFICIAL_DGP_EMBLEM_URL } from '../rpg/driverAssets';
+import {
+  calculateDerivedStats,
+  getEffectiveAttributes,
+  normalizeStreamerSettings,
+} from '../rpg/rules';
 import type {
   Announcement,
+  BuckleItem,
   Character,
   CombatSession,
   DiceRollRecord,
@@ -11,12 +17,18 @@ import type {
   StreamerOverlaySettings,
 } from '../rpg/types';
 import { AvatarImage } from './DgpVisuals';
+import {
+  getObsPositionContainerClasses,
+  ObsEquipmentOverlayWidget,
+  ObsPvOverlayWidget,
+} from './ObsOverlayWidgets';
 
 interface ObsSnapshot {
   config: { campaignName: string; seasonTitle: string };
   streamer: StreamerOverlaySettings;
   combat: CombatSession;
   characters: Character[];
+  buckles?: BuckleItem[];
   missions: Mission[];
   announcements: Announcement[];
   diceRolls: DiceRollRecord[];
@@ -40,16 +52,22 @@ export function ObsOverlayView({ overlayType }: { overlayType: string }) {
       return;
     }
 
-    fetch(`/api/obs/state?token=${encodeURIComponent(token)}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          throw new Error(j.error || 'Token OBS inválido.');
-        }
-        return res.json();
-      })
-      .then((snap: ObsSnapshot) => setData(snap))
-      .catch((err: Error) => setError(err.message));
+    const fetchSnapshot = () =>
+      fetch(`/api/obs/state?token=${encodeURIComponent(token)}`)
+        .then(async (res) => {
+          if (!res.ok) {
+            const j = await res.json().catch(() => ({}));
+            throw new Error(j.error || 'Token OBS inválido.');
+          }
+          return res.json();
+        })
+        .then((snap: ObsSnapshot) => {
+          setError(null);
+          setData(snap);
+        })
+        .catch((err: Error) => setError(err.message));
+
+    void fetchSnapshot();
 
     let closed = false;
     let ws: WebSocket | null = null;
@@ -64,14 +82,20 @@ export function ObsOverlayView({ overlayType }: { overlayType: string }) {
         try {
           const msg = JSON.parse(evt.data);
           if (msg.event === 'obs:sync' && msg.payload) {
+            setError(null);
             setData(msg.payload);
           }
         } catch {
           // Ignore parse error
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (!closed) {
+          void fetchSnapshot();
+          if (ev.code === 1008) {
+            setError('Token OBS inválido ou revogado.');
+            return;
+          }
           reconnectTimer = setTimeout(() => {
             if (!closed) connectWs();
           }, 3000);
@@ -99,7 +123,9 @@ export function ObsOverlayView({ overlayType }: { overlayType: string }) {
     return <div className="min-h-screen bg-transparent" />;
   }
 
-  const { streamer, combat, characters, missions, announcements, diceRolls, config } = data;
+  const { combat, characters, missions, announcements, diceRolls, config } = data;
+  const streamer = normalizeStreamerSettings(data.streamer);
+  const buckles = data.buckles || [];
   const featuredChar =
     characters.find((c) => c.id === streamer.featuredCharacterId) ||
     characters.find((c) => c.status === 'ativo') ||
@@ -138,12 +164,14 @@ export function ObsOverlayView({ overlayType }: { overlayType: string }) {
         {EventBanner}
         <div className="flex items-center justify-between border-b border-[#D4AF37]/30 pb-4">
           <div className="flex items-center gap-3">
-            <img
-              src="/assets/aistudio/image_057add12.png"
-              alt="DGP"
-              referrerPolicy="no-referrer"
-              className="h-12 w-12 object-contain"
-            />
+            <div className="h-12 w-12 rounded-full bg-black border border-[#D4AF37]/40 overflow-hidden shrink-0 flex items-center justify-center">
+              <img
+                src={OFFICIAL_DGP_EMBLEM_URL}
+                alt="DGP"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center scale-[1.12]"
+              />
+            </div>
             <div>
               <div className="font-display text-2xl font-bold">{config.campaignName}</div>
               <div className="text-xs text-[#F5C542]">{streamer.scene}</div>
@@ -260,6 +288,38 @@ export function ObsOverlayView({ overlayType }: { overlayType: string }) {
               <span className="text-zinc-200">{latestAnn.content}</span>
             </div>
           </div>
+        )}
+      </div>
+    );
+  }
+
+  // Dedicated PV Overlay
+  if (overlayType === 'pv') {
+    return (
+      <div
+        className={`min-h-screen bg-transparent p-6 text-white flex ${getObsPositionContainerClasses(streamer.overlayPosition)}`}
+      >
+        {EventBanner}
+        {streamer.showPvOverlay && (
+          <ObsPvOverlayWidget characters={characters} settings={streamer} />
+        )}
+      </div>
+    );
+  }
+
+  // Dedicated Rider Equipment Overlay (Driver, ID Core, Equipped Buckles)
+  if (overlayType === 'equipment') {
+    return (
+      <div
+        className={`min-h-screen bg-transparent p-6 text-white flex ${getObsPositionContainerClasses(streamer.overlayPosition)}`}
+      >
+        {EventBanner}
+        {streamer.showEquipmentOverlay && (
+          <ObsEquipmentOverlayWidget
+            characters={characters}
+            buckles={buckles}
+            settings={streamer}
+          />
         )}
       </div>
     );

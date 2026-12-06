@@ -92,7 +92,9 @@ export interface Character {
   riderColor: string;
   riderAvatarUrl: string;
   idCoreSymbol: string;
+  idCoreImageUrl?: string;
   driver: DriverType | 'Sem Driver';
+  driverImageUrl?: string;
   status: 'ativo' | 'eliminado' | 'inativo';
   score: number;
   isTransformed: boolean;
@@ -319,10 +321,17 @@ export type StreamerScene =
   | 'Resultado da Missão'
   | 'Classificação DGP';
 
+export type PvBarOrientation = 'horizontal' | 'vertical' | 'numeric';
+export type OverlayScale = 'compact' | 'normal' | 'large';
+export type OverlayPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center';
+export type OverlayLayout = 'row' | 'column' | 'grid';
+
 export interface StreamerOverlaySettings {
   scene: StreamerScene;
   showMainHud: boolean;
   showPlayersHud: boolean;
+  showPvOverlay?: boolean;
+  showEquipmentOverlay?: boolean;
   showCombat: boolean;
   showTurnOrder: boolean;
   showDice: boolean;
@@ -331,6 +340,11 @@ export interface StreamerOverlaySettings {
   showMissionInfo: boolean;
   autoShowDiceOnRoll: boolean;
   featuredCharacterId: string | null;
+  selectedCharacterIds?: string[];
+  pvBarOrientation?: PvBarOrientation;
+  overlayScale?: OverlayScale;
+  overlayPosition?: OverlayPosition;
+  overlayLayout?: OverlayLayout;
   activeEvent: {
     id: string;
     type:
