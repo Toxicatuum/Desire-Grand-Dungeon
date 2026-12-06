@@ -202,24 +202,35 @@ function broadcastEvent(
 }
 
 function broadcastCharacterUpdated(char: Character) {
+  // Build each permission-specific payload once, then reuse the serialized
+  // message for every connected client with the same role.
+  const messagesByRole = new Map<UserRole, string>();
+  let obsMessage: string | null = null;
+
   for (const client of clients) {
     if (client.ws.readyState !== WebSocket.OPEN) continue;
+
     if (client.kind === 'obs') {
-      client.ws.send(
-        JSON.stringify({
+      if (!obsMessage) {
+        obsMessage = JSON.stringify({
           event: 'character:update',
           payload: sanitizeCharacterForObs(char),
-        }),
-      );
+        });
+      }
+      client.ws.send(obsMessage);
       continue;
     }
+
     const role: UserRole = client.role ?? 'jogador';
-    client.ws.send(
-      JSON.stringify({
+    let message = messagesByRole.get(role);
+    if (!message) {
+      message = JSON.stringify({
         event: 'character:update',
         payload: sanitizeCharacterForViewer(char, role),
-      }),
-    );
+      });
+      messagesByRole.set(role, message);
+    }
+    client.ws.send(message);
   }
 }
 
