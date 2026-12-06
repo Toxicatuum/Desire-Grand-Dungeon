@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   apiFetch,
   getMemoryAuthToken,
@@ -8,9 +8,26 @@ import {
 } from './lib/api';
 import { InvitationFlow } from './components/InvitationFlow';
 import { AuthScreen } from './components/AuthScreen';
-import { SpiderPhoneShell } from './components/SpiderPhoneShell';
-import { MasterPanel } from './components/MasterPanelPart2';
 import { ObsOverlayView } from './components/ObsOverlayView';
+
+const SpiderPhoneShell = lazy(() =>
+  import('./components/SpiderPhoneShell').then((module) => ({
+    default: module.SpiderPhoneShell,
+  })),
+);
+const MasterPanel = lazy(() =>
+  import('./components/MasterPanelPart2').then((module) => ({
+    default: module.MasterPanel,
+  })),
+);
+
+function AppLoading() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center text-sm text-zinc-400">
+      Carregando módulo do DGP...
+    </div>
+  );
+}
 
 export default function App() {
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
@@ -412,25 +429,29 @@ function MainCampaignApp() {
   // 3) EXCLUSIVE MASTER PANEL VIEW
   if (appState.user.role === 'mestre' && viewMode === 'master_panel') {
     return (
-      <MasterPanel
-        state={appState}
-        onReload={loadFullState}
-        onBackToSpiderPhone={() => setViewMode('spider_phone')}
-      />
+      <Suspense fallback={<AppLoading />}>
+        <MasterPanel
+          state={appState}
+          onReload={loadFullState}
+          onBackToSpiderPhone={() => setViewMode('spider_phone')}
+        />
+      </Suspense>
     );
   }
 
   // 4) PRIMARY SPIDER PHONE INTERFACE (with integrated Character Creation in Ficha when pending)
   return (
-    <SpiderPhoneShell
-      state={appState}
-      myCharacter={myCharacter}
-      saveStatus={saveStatus}
-      onSaveIndicator={handleSaveIndicator}
-      onReload={loadFullState}
-      onLogout={handleLogout}
-      onOpenMasterPanel={() => setViewMode('master_panel')}
-      onPlaySfx={(k) => handlePlaySfx(k)}
-    />
+    <Suspense fallback={<AppLoading />}>
+      <SpiderPhoneShell
+        state={appState}
+        myCharacter={myCharacter}
+        saveStatus={saveStatus}
+        onSaveIndicator={handleSaveIndicator}
+        onReload={loadFullState}
+        onLogout={handleLogout}
+        onOpenMasterPanel={() => setViewMode('master_panel')}
+        onPlaySfx={(k) => handlePlaySfx(k)}
+      />
+    </Suspense>
   );
 }

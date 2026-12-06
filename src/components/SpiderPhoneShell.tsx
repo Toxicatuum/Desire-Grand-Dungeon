@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
@@ -12,29 +12,56 @@ import {
 import type { AppStatePayload } from '../lib/api';
 import { getCharacterStats } from '../rpg/rules';
 import type { Character } from '../rpg/types';
-import { CharacterCreationWizard } from './CharacterCreationWizard';
 import { AvatarImage, RoleTextLabel } from './DgpVisuals';
 import {
   SpiderPhoneIdCoreCrest,
   SpiderPhoneKeyIcon,
   type SpiderKeyVariant,
 } from './SpiderPhoneIcons';
-import {
-  DgpManualApp,
-  InventoryApp,
-  MessagesApp,
-  MissionsApp,
-  SettingsApp,
-} from './SpiderPhoneAppsPart1';
-import {
-  AdminWishesView,
-  CalendarApp,
-  CharacterSheetApp,
-  DiceRollerApp,
-  LiveCombatBanner,
-  NotificationsApp,
-  RankingApp,
-} from './SpiderPhoneAppsPart2';
+
+// Keep the shell lightweight. Feature modules are downloaded only when their
+// screen is opened; screens from the same feature file share one browser chunk.
+const CharacterCreationWizard = lazy(() =>
+  import('./CharacterCreationWizard').then((module) => ({
+    default: module.CharacterCreationWizard,
+  })),
+);
+const MessagesApp = lazy(() =>
+  import('./SpiderPhoneAppsPart1').then((module) => ({ default: module.MessagesApp })),
+);
+const SettingsApp = lazy(() =>
+  import('./SpiderPhoneAppsPart1').then((module) => ({ default: module.SettingsApp })),
+);
+const DgpManualApp = lazy(() =>
+  import('./SpiderPhoneAppsPart1').then((module) => ({ default: module.DgpManualApp })),
+);
+const MissionsApp = lazy(() =>
+  import('./SpiderPhoneAppsPart1').then((module) => ({ default: module.MissionsApp })),
+);
+const InventoryApp = lazy(() =>
+  import('./SpiderPhoneAppsPart1').then((module) => ({ default: module.InventoryApp })),
+);
+const CharacterSheetApp = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.CharacterSheetApp })),
+);
+const RankingApp = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.RankingApp })),
+);
+const DiceRollerApp = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.DiceRollerApp })),
+);
+const CalendarApp = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.CalendarApp })),
+);
+const NotificationsApp = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.NotificationsApp })),
+);
+const AdminWishesView = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.AdminWishesView })),
+);
+const LiveCombatBanner = lazy(() =>
+  import('./SpiderPhoneAppsPart2').then((module) => ({ default: module.LiveCombatBanner })),
+);
 
 export type PhoneAppId =
   | 'home'
@@ -88,6 +115,17 @@ export function SpiderPhoneShell({
   const [mobileScreen, setMobileScreen] = useState<PhoneAppId>(
     needsCharacterSetup ? 'ficha' : 'home',
   );
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches,
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const updateLayout = () => setIsDesktop(mediaQuery.matches);
+    updateLayout();
+    mediaQuery.addEventListener('change', updateLayout);
+    return () => mediaQuery.removeEventListener('change', updateLayout);
+  }, []);
 
   useEffect(() => {
     if (needsCharacterSetup) {
@@ -518,12 +556,17 @@ export function SpiderPhoneShell({
         </div>
       )}
 
-      {/* DESKTOP LAYOUT (1024px+): Authentic Spider Phone Chassis + Animated App Workspace */}
-      <div className="hidden lg:grid lg:grid-cols-[320px_1fr] gap-6 max-w-7xl w-full mx-auto px-6 py-6 flex-1 items-start">
+      {/* Render only one responsive tree: CSS-hidden React trees still mount and run effects. */}
+      {isDesktop ? (
+      <div className="grid grid-cols-[320px_1fr] gap-6 max-w-7xl w-full mx-auto px-6 py-6 flex-1 items-start">
         <aside className="sticky top-20">{renderSpiderPhoneChassis(activeApp)}</aside>
 
         <main className="space-y-5 min-w-0">
-          <LiveCombatBanner state={state} />
+          {state.combat.isActive && (
+            <Suspense fallback={null}>
+              <LiveCombatBanner state={state} />
+            </Suspense>
+          )}
           <AnimatePresence mode="wait">
             <motion.div
               key={activeApp}
@@ -533,15 +576,20 @@ export function SpiderPhoneShell({
               transition={{ duration: 0.2 }}
               className="bg-zinc-950/80 border border-white/10 rounded-2xl p-6 shadow-xl"
             >
-              {renderAppContent(activeApp)}
+              <Suspense fallback={<div className="py-12 text-center text-sm text-zinc-400">Carregando tela...</div>}>
+                {renderAppContent(activeApp)}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
       </div>
-
-      {/* MOBILE LAYOUT (< 1024px): Authentic Spider Phone Device Home & Animated App Views */}
-      <div className="lg:hidden flex-1 flex flex-col pb-20 px-4 py-4 space-y-4">
-        <LiveCombatBanner state={state} />
+      ) : (
+      <div className="flex-1 flex flex-col pb-20 px-4 py-4 space-y-4">
+        {state.combat.isActive && (
+          <Suspense fallback={null}>
+            <LiveCombatBanner state={state} />
+          </Suspense>
+        )}
 
         <AnimatePresence mode="wait">
           {mobileScreen === 'home' ? (
@@ -576,7 +624,9 @@ export function SpiderPhoneShell({
                 Tela Inicial do Spider Phone
               </button>
               <div className="bg-zinc-950/90 border border-white/10 rounded-2xl p-4">
-                {renderAppContent(mobileScreen)}
+                <Suspense fallback={<div className="py-12 text-center text-sm text-zinc-400">Carregando tela...</div>}>
+                  {renderAppContent(mobileScreen)}
+                </Suspense>
               </div>
             </motion.div>
           )}
@@ -609,6 +659,7 @@ export function SpiderPhoneShell({
           ))}
         </nav>
       </div>
+      )}
     </div>
   );
 }
