@@ -1,0 +1,6 @@
+{
+  "name": "Desire Grand Dungeon",
+  "description": "Sistema oficial de gestão para campanha de RPG de mesa inspirada em Kamen Rider Geats e no Desire Grand Prix.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
