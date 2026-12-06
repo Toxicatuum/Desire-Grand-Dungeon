@@ -331,6 +331,7 @@ function MasterMissionsTab({
     });
     setTitle('');
     setDescription('');
+    await onReload();
   };
 
   return (
@@ -421,7 +422,8 @@ function MasterMissionsTab({
                   type="button"
                   onClick={async () => {
                     await apiFetch(`/api/master/missions/${m.id}/reward`, { method: 'POST' });
-                                  }}
+                    await onReload();
+                  }}
                   className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-lg"
                 >
                   Concluir e Premiar
@@ -431,7 +433,8 @@ function MasterMissionsTab({
                 type="button"
                 onClick={async () => {
                   await apiFetch(`/api/master/missions/${m.id}`, { method: 'DELETE' });
-                              }}
+                  await onReload();
+                }}
                 className="text-xs text-red-400 hover:underline"
               >
                 Excluir
@@ -471,6 +474,7 @@ function MasterEnemiesTab({
       }),
     });
     setName('');
+    await onReload();
   };
 
   return (
@@ -592,7 +596,8 @@ function MasterContentLogsTab({
             });
             setAnnTitle('');
             setAnnContent('');
-                  }}
+            await onReload();
+          }}
           className="bg-zinc-950 border border-white/10 rounded-xl p-5 space-y-3"
         >
           <h3 className="font-display font-bold text-base text-white">Publicar Aviso Oficial</h3>
@@ -633,7 +638,8 @@ function MasterContentLogsTab({
               }),
             });
             setCalTitle('');
-                  }}
+            await onReload();
+          }}
           className="bg-zinc-950 border border-white/10 rounded-xl p-5 space-y-3"
         >
           <h3 className="font-display font-bold text-base text-white">Agendar Sessão / Evento</h3>
@@ -675,7 +681,8 @@ function MasterContentLogsTab({
           });
           setRuleTitle('');
           setRuleContent('');
-              }}
+          await onReload();
+        }}
         className="bg-zinc-950 border border-white/10 rounded-xl p-5 space-y-3"
       >
         <h3 className="font-display font-bold text-base text-white">
