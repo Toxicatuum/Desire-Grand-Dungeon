@@ -223,8 +223,15 @@ export function requireMaster(req: AuthedRequest, res: Response, next: NextFunct
   next();
 }
 
+export function isSafeUploadFilename(filename: string): boolean {
+  return /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|gif)$/i.test(filename);
+}
+
 export function isValidImageSrc(url: string): boolean {
   if (!url) return true;
+  if (url.startsWith('/uploads/')) {
+    return isSafeUploadFilename(url.slice('/uploads/'.length));
+  }
   if (url.startsWith('/assets/') || url.startsWith('/src/assets/')) return true;
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(url)) {
     return url.length <= 2_200_000;

@@ -700,16 +700,29 @@ export function DgpManualApp({ state }: { state: AppStatePayload }) {
       {tab === 'buckles' && (
         <div className="grid sm:grid-cols-2 gap-4">
           {state.buckles.map((b) => (
-            <div key={b.id} className="bg-zinc-950 border border-white/10 rounded-xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display font-bold text-base text-white">{b.name}</h3>
-                <span className="text-xs text-[#F5C542]">{b.category}</span>
+            <div key={b.id} className="bg-zinc-950 border border-white/10 rounded-xl p-4 flex items-start gap-3.5">
+              <div className="w-14 h-14 rounded-lg bg-zinc-900 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                {b.imageUrl ? (
+                  <img
+                    src={b.imageUrl}
+                    alt={b.name}
+                    className="w-full h-full object-contain p-1"
+                  />
+                ) : (
+                  <ImageIcon className="w-6 h-6 text-zinc-600" aria-hidden="true" />
+                )}
               </div>
-              <p className="text-xs text-zinc-300">{b.description}</p>
-              <div className="text-xs text-zinc-400">{b.effects}</div>
-              <div className="text-[11px] font-mono text-zinc-400 pt-1 border-t border-white/10">
-                Bônus: M+{b.attributeBonuses.mental} F+{b.attributeBonuses.fisico} A+
-                {b.attributeBonuses.agilidade} Fo+{b.attributeBonuses.foco} · Custo {b.peCost} PE
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display font-bold text-base text-white truncate">{b.name}</h3>
+                  <span className="text-xs text-[#F5C542] shrink-0">{b.category}</span>
+                </div>
+                <p className="text-xs text-zinc-300">{b.description}</p>
+                <div className="text-xs text-zinc-400">{b.effects}</div>
+                <div className="text-[11px] font-mono text-zinc-400 pt-1 border-t border-white/10">
+                  Bônus: M+{b.attributeBonuses.mental} F+{b.attributeBonuses.fisico} A+
+                  {b.attributeBonuses.agilidade} Fo+{b.attributeBonuses.foco} · Custo {b.peCost} PE
+                </div>
               </div>
             </div>
           ))}
@@ -924,34 +937,50 @@ export function InventoryApp({
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 gap-4">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="bg-zinc-950 border border-white/10 rounded-xl p-4 flex items-start gap-3.5"
-            >
-              <AvatarImage
-                src={item.imageUrl}
-                alt={item.name}
-                fallbackText={item.name}
-                className="w-12 h-12 rounded-lg"
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-sm text-white truncate">
-                    {item.name}
-                  </h3>
-                  <span className="font-mono text-xs font-bold text-[#F5C542]">
-                    x{item.quantity}
-                  </span>
-                </div>
-                <div className="text-[11px] text-zinc-400">{item.category}</div>
-                {item.description && <p className="text-xs text-zinc-300">{item.description}</p>}
-                {item.effect && (
-                  <div className="text-xs text-[#D4AF37] pt-1">Efeito: {item.effect}</div>
+          {items.map((item) => {
+            const refBuckle = item.buckleId
+              ? state.buckles.find((b) => b.id === item.buckleId)
+              : undefined;
+            const resolvedImg = item.imageUrl || refBuckle?.imageUrl || '';
+            return (
+              <div
+                key={item.id}
+                className="bg-zinc-950 border border-white/10 rounded-xl p-4 flex items-start gap-3.5"
+              >
+                {resolvedImg ? (
+                  <div className="w-14 h-14 rounded-lg bg-zinc-900 border border-white/15 flex items-center justify-center overflow-hidden shrink-0">
+                    <img
+                      src={resolvedImg}
+                      alt={item.name}
+                      className="w-full h-full object-contain p-1"
+                    />
+                  </div>
+                ) : (
+                  <AvatarImage
+                    src=""
+                    alt={item.name}
+                    fallbackText={item.name}
+                    className="w-14 h-14 rounded-lg"
+                  />
                 )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display font-bold text-sm text-white truncate">
+                      {item.name}
+                    </h3>
+                    <span className="font-mono text-xs font-bold text-[#F5C542]">
+                      x{item.quantity}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-400">{item.category}</div>
+                  {item.description && <p className="text-xs text-zinc-300">{item.description}</p>}
+                  {item.effect && (
+                    <div className="text-xs text-[#D4AF37] pt-1">Efeito: {item.effect}</div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

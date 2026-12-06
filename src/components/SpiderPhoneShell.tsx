@@ -454,12 +454,14 @@ export function SpiderPhoneShell({
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090B]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <img
-              src="/assets/aistudio/image_057add12.png"
-              alt="Logo Desire Grand Prix"
-              referrerPolicy="no-referrer"
-              className="h-7 w-7 sm:h-8 sm:w-8 object-contain shrink-0"
-            />
+            <div className="h-8 w-8 sm:h-9 sm:w-9 p-1 rounded-full bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center shrink-0">
+              <img
+                src="/assets/aistudio/image_057add12.png"
+                alt="Logo Desire Grand Prix"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
             <span className="font-display font-bold text-sm sm:text-base lg:text-lg text-white truncate">
               {state.config.campaignName}
             </span>

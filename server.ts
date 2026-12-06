@@ -29,6 +29,7 @@ import {
   listRules,
   saveCharacter,
   setState,
+  UPLOADS_DIR,
 } from './src/server/db';
 import {
   clearSessionCookie,
@@ -36,6 +37,7 @@ import {
   getConfiguredMasterPasscode,
   hashPassword,
   hasAnyMaster,
+  isSafeUploadFilename,
   isValidImageSrc,
   mapDbUser,
   parseCookieHeader,
@@ -54,10 +56,12 @@ import {
   applyTurnPeRecovery,
   calculateDerivedStats,
   DEFAULT_CAMPAIGN_CONFIG,
+  DEFAULT_STREAMER_SETTINGS,
   getCharacterStats,
   getEffectiveAttributes,
   normalizeAttributes,
   normalizeFormBonuses,
+  normalizeStreamerSettings,
   resolveCharacterCategory,
   sanitizeCharacterForObs,
   sanitizeCharacterForViewer,
@@ -102,7 +106,7 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // CORS hardening: no wildcard on authenticated endpoints
 app.use((req, res, next) => {
@@ -120,6 +124,7 @@ interface SocketClient {
   kind: 'user' | 'obs';
   userId?: string;
   role?: UserRole;
+  obsToken?: string;
   isAlive: boolean;
 }
 
@@ -200,20 +205,9 @@ function broadcastCharacterUpdated(char: Character) {
 }
 
 function buildObsSnapshot() {
-  const streamer = getState<StreamerOverlaySettings>('streamer', {
-    scene: 'Cena de Jogo',
-    showMainHud: true,
-    showPlayersHud: true,
-    showCombat: true,
-    showTurnOrder: true,
-    showDice: true,
-    showScoreboard: true,
-    showAnnouncements: true,
-    showMissionInfo: true,
-    autoShowDiceOnRoll: true,
-    featuredCharacterId: null,
-    activeEvent: null,
-  });
+  const streamer = normalizeStreamerSettings(
+    getState<Partial<StreamerOverlaySettings>>('streamer', DEFAULT_STREAMER_SETTINGS),
+  );
   const config = getState<CampaignConfig>('config', DEFAULT_CAMPAIGN_CONFIG);
   const combat = getState<CombatSession>('combat', {
     id: 'combat-default',
@@ -232,6 +226,7 @@ function buildObsSnapshot() {
       return !c.isNpc || c.isRiderNpc || cat === 'rider_npc' || cat === 'supporter' || cat === 'admin_dgp';
     })
     .map((c) => sanitizeCharacterForObs(c));
+  const buckles = listBuckles();
   const missions = listMissions()
     .map((m) => sanitizeMissionForObs(m))
     .filter((m): m is Mission => m !== null);
@@ -244,6 +239,7 @@ function buildObsSnapshot() {
     streamer,
     combat,
     characters,
+    buckles,
     missions,
     announcements,
     diceRolls,
@@ -277,7 +273,7 @@ server.on('upgrade', (request, socket, head) => {
       return;
     }
     wss.handleUpgrade(request, socket, head, (ws) => {
-      const client: SocketClient = { ws, kind: 'obs', isAlive: true };
+      const client: SocketClient = { ws, kind: 'obs', obsToken, isAlive: true };
       clients.add(client);
       ws.on('pong', () => {
         client.isAlive = true;
@@ -338,6 +334,103 @@ app.get('/api/health', (_req, res) => {
   } catch {
     res.status(503).json({ ok: false, status: 'unhealthy' });
   }
+});
+
+// ================= PERSISTENT VOLUME UPLOADS (/uploads) =================
+
+function detectImageExtension(mimeType: string, buf: Buffer): { ext: string; mime: string } | null {
+  const lower = mimeType.toLowerCase();
+  if (
+    lower === 'image/png' &&
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  if (
+    (lower === 'image/jpeg' || lower === 'image/jpg') &&
+    buf.length >= 3 &&
+    buf[0] === 0xff &&
+    buf[1] === 0xd8 &&
+    buf[2] === 0xff
+  ) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  if (
+    lower === 'image/gif' &&
+    buf.length >= 6 &&
+    buf.subarray(0, 4).toString('ascii') === 'GIF8'
+  ) {
+    return { ext: 'gif', mime: 'image/gif' };
+  }
+  if (
+    lower === 'image/webp' &&
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+app.get('/uploads/:filename', (req, res) => {
+  const filename = path.basename(req.params.filename || '');
+  if (!isSafeUploadFilename(filename)) {
+    res.status(400).json({ error: 'Nome de arquivo inválido.' });
+    return;
+  }
+  const filePath = path.join(UPLOADS_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ error: 'Imagem não encontrada.' });
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=2592000');
+  res.sendFile(filePath);
+});
+
+app.post('/api/uploads/image', requireAuth, (req: AuthedRequest, res) => {
+  const raw = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
+  if (!match) {
+    res.status(400).json({
+      error: 'Formato inválido. Envie apenas imagens PNG, JPG, JPEG, WEBP ou GIF.',
+    });
+    return;
+  }
+  const mimeType = match[1].toLowerCase();
+  const base64Payload = match[2];
+  const buffer = Buffer.from(base64Payload, 'base64');
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    res.status(400).json({
+      error: 'Tamanho de imagem inválido. Limite máximo: 5 MB.',
+    });
+    return;
+  }
+  const verified = detectImageExtension(mimeType, buffer);
+  if (!verified) {
+    res.status(400).json({
+      error: 'O conteúdo do arquivo não corresponde a uma imagem PNG, JPG, WEBP ou GIF válida.',
+    });
+    return;
+  }
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+  const filename = `${crypto.randomUUID()}.${verified.ext}`;
+  const targetPath = path.join(UPLOADS_DIR, filename);
+  const tmpPath = `${targetPath}.tmp`;
+  fs.writeFileSync(tmpPath, buffer);
+  fs.renameSync(tmpPath, targetPath);
+
+  res.status(201).json({
+    url: `/uploads/${filename}`,
+    mimeType: verified.mime,
+    size: buffer.length,
+  });
 });
 
 // ================= AUTH & FIRST-RUN SETUP =================
@@ -744,20 +837,9 @@ app.get('/api/state', requireAuth, (req: AuthedRequest, res) => {
     startedAt: new Date().toISOString(),
   });
 
-  const streamer = getState<StreamerOverlaySettings>('streamer', {
-    scene: 'Cena de Jogo',
-    showMainHud: true,
-    showPlayersHud: true,
-    showCombat: true,
-    showTurnOrder: true,
-    showDice: true,
-    showScoreboard: true,
-    showAnnouncements: true,
-    showMissionInfo: true,
-    autoShowDiceOnRoll: true,
-    featuredCharacterId: null,
-    activeEvent: null,
-  });
+  const streamer = normalizeStreamerSettings(
+    getState<Partial<StreamerOverlaySettings>>('streamer', DEFAULT_STREAMER_SETTINGS),
+  );
 
   const specialInvite = getState<SpecialInviteState>('special_invite', {
     version: 1,
@@ -883,7 +965,9 @@ app.post('/api/characters', requireAuth, (req: AuthedRequest, res) => {
 
   if (
     (body.civilAvatarUrl && !isValidImageSrc(body.civilAvatarUrl)) ||
-    (body.riderAvatarUrl && !isValidImageSrc(body.riderAvatarUrl))
+    (body.riderAvatarUrl && !isValidImageSrc(body.riderAvatarUrl)) ||
+    (body.idCoreImageUrl && !isValidImageSrc(body.idCoreImageUrl)) ||
+    (body.driverImageUrl && !isValidImageSrc(body.driverImageUrl))
   ) {
     res.status(400).json({ error: 'Formato de imagem inválido.' });
     return;
@@ -919,7 +1003,10 @@ app.post('/api/characters', requireAuth, (req: AuthedRequest, res) => {
     riderColor: String(body.riderColor || '#D4AF37').slice(0, 24),
     riderAvatarUrl: String(body.riderAvatarUrl || ''),
     idCoreSymbol: String(body.idCoreSymbol || body.riderMotif || 'DGP').slice(0, 30),
+    idCoreImageUrl: typeof body.idCoreImageUrl === 'string' ? body.idCoreImageUrl : undefined,
     driver: chosenDriver,
+    driverImageUrl:
+      isMaster && typeof body.driverImageUrl === 'string' ? body.driverImageUrl : undefined,
     status:
       isMaster && ['ativo', 'eliminado', 'inativo'].includes(body.status)
         ? body.status
@@ -1076,7 +1163,9 @@ app.patch('/api/characters/:id', requireAuth, (req: AuthedRequest, res) => {
   const patch = req.body ?? {};
   if (
     (patch.civilAvatarUrl && !isValidImageSrc(patch.civilAvatarUrl)) ||
-    (patch.riderAvatarUrl && !isValidImageSrc(patch.riderAvatarUrl))
+    (patch.riderAvatarUrl && !isValidImageSrc(patch.riderAvatarUrl)) ||
+    (patch.idCoreImageUrl && !isValidImageSrc(patch.idCoreImageUrl)) ||
+    (patch.driverImageUrl && !isValidImageSrc(patch.driverImageUrl))
   ) {
     res.status(400).json({ error: 'Formato de imagem inválido.' });
     return;
@@ -1087,6 +1176,7 @@ app.patch('/api/characters/:id', requireAuth, (req: AuthedRequest, res) => {
   if (typeof patch.backstory === 'string') char.backstory = patch.backstory.slice(0, 4000);
   if (typeof patch.civilAvatarUrl === 'string') char.civilAvatarUrl = patch.civilAvatarUrl;
   if (typeof patch.riderAvatarUrl === 'string') char.riderAvatarUrl = patch.riderAvatarUrl;
+  if (typeof patch.idCoreImageUrl === 'string') char.idCoreImageUrl = patch.idCoreImageUrl;
 
   if (typeof patch.isTransformed === 'boolean') {
     char.isTransformed = patch.isTransformed;
@@ -1097,22 +1187,40 @@ app.patch('/api/characters/:id', requireAuth, (req: AuthedRequest, res) => {
     }
   }
   if (Array.isArray(patch.forms)) {
-    char.forms = patch.forms.map((f: Record<string, unknown>) => ({
-      id: String(f.id || `form-${crypto.randomUUID()}`),
-      name: String(f.name || 'Forma Rider').slice(0, 60),
-      bonuses: normalizeFormBonuses(
-        (f.bonuses as Character['civilAttributes']) || {
-          mental: 0,
-          fisico: 0,
-          agilidade: 0,
-          foco: 0,
-        },
-      ),
-      equippedBuckleIds: Array.isArray(f.equippedBuckleIds)
-        ? f.equippedBuckleIds.map(String)
-        : [],
-      notes: typeof f.notes === 'string' ? f.notes.slice(0, 500) : '',
-    }));
+    const ownedBuckleIds = new Set(
+      listInventory(char.id)
+        .map((inv) => inv.buckleId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const alreadyEquippedIds = new Set(char.forms.flatMap((f) => f.equippedBuckleIds || []));
+
+    char.forms = patch.forms.map((f: Record<string, unknown>) => {
+      const requestedBuckles = Array.isArray(f.equippedBuckleIds)
+        ? f.equippedBuckleIds.map(String).filter(Boolean)
+        : [];
+      const sanitizedBuckles = isMaster
+        ? requestedBuckles
+        : requestedBuckles.filter((bid) => ownedBuckleIds.has(bid) || alreadyEquippedIds.has(bid));
+      return {
+        id: String(f.id || `form-${crypto.randomUUID()}`),
+        name: String(f.name || 'Forma Rider').slice(0, 60),
+        bonuses: normalizeFormBonuses(
+          (f.bonuses as Character['civilAttributes']) || {
+            mental: 0,
+            fisico: 0,
+            agilidade: 0,
+            foco: 0,
+          },
+        ),
+        equippedBuckleIds: sanitizedBuckles,
+        notes: typeof f.notes === 'string' ? f.notes.slice(0, 500) : '',
+      };
+    });
+    if (typeof patch.activeFormId === 'string' && char.forms.some((f) => f.id === patch.activeFormId)) {
+      char.activeFormId = patch.activeFormId;
+    } else if (!char.forms.some((f) => f.id === char.activeFormId) && char.forms[0]) {
+      char.activeFormId = char.forms[0].id;
+    }
   }
 
   // Master-only privileged edits
@@ -1141,6 +1249,7 @@ app.patch('/api/characters/:id', requireAuth, (req: AuthedRequest, res) => {
     if (typeof patch.riderColor === 'string') char.riderColor = patch.riderColor.slice(0, 24);
     if (typeof patch.idCoreSymbol === 'string') char.idCoreSymbol = patch.idCoreSymbol.slice(0, 30);
     if (typeof patch.driver === 'string') char.driver = patch.driver as Character['driver'];
+    if (typeof patch.driverImageUrl === 'string') char.driverImageUrl = patch.driverImageUrl;
     if (patch.status === 'ativo' || patch.status === 'eliminado' || patch.status === 'inativo') {
       char.status = patch.status;
     }
@@ -1207,6 +1316,34 @@ app.patch('/api/characters/:id', requireAuth, (req: AuthedRequest, res) => {
   }
 
   saveCharacter(char);
+
+  // Sync active combat participant PV/PE/Stats if this character is currently in combat
+  const combat = getState<CombatSession | null>('combat', null);
+  if (combat && combat.isActive && combat.participants.some((p) => p.sourceType !== 'enemy' && p.sourceId === char.id)) {
+    combat.participants = combat.participants.map((p) =>
+      p.sourceType !== 'enemy' && p.sourceId === char.id
+        ? {
+            ...p,
+            name: char.civilName || char.name,
+            riderName: char.riderName || char.civilName || char.name,
+            color: char.riderColor,
+            avatarUrl: char.isTransformed
+              ? char.riderAvatarUrl || char.civilAvatarUrl
+              : char.civilAvatarUrl,
+            attributes: stats.effectiveAttributes,
+            pvCurrent: char.pvCurrent,
+            pvMax: stats.pvMax,
+            peCurrent: char.peCurrent,
+            peMax: stats.peMax,
+            defense: stats.defense,
+            isEliminated: char.status === 'eliminado' || char.pvCurrent <= 0,
+          }
+        : p,
+    );
+    setState('combat', combat);
+    broadcastEvent('combat:update', combat, { includeObs: true });
+  }
+
   broadcastCharacterUpdated(char);
   broadcastObsState();
   res.json({ character: sanitizeCharacterForViewer(char, user.role) });
@@ -1712,42 +1849,88 @@ app.delete('/api/master/users/:id', requireAuth, requireMaster, (req: AuthedRequ
 });
 
 // Buckles CRUD
-app.post('/api/master/buckles', requireAuth, requireMaster, (req: AuthedRequest, res) => {
+function upsertMasterBuckle(req: AuthedRequest, res: express.Response, forcedId?: string) {
   const b = req.body ?? {};
-  if (typeof b.imageUrl === 'string' && !isValidImageSrc(b.imageUrl)) {
+  const imageUrl = typeof b.imageUrl === 'string' ? b.imageUrl.trim() : '';
+  if (!isValidImageSrc(imageUrl)) {
     res.status(400).json({ error: 'Imagem inválida.' });
     return;
   }
+  const id = forcedId || (typeof b.id === 'string' && b.id ? b.id : `buckle-${crypto.randomUUID()}`);
+  const existingRow = db.prepare('SELECT data_json FROM buckles WHERE id = ?').get(id) as
+    | { data_json: string }
+    | undefined;
+  const prevBuckle = existingRow ? (JSON.parse(existingRow.data_json) as BuckleItem) : null;
+
   const item: BuckleItem = {
-    id: b.id || `buckle-${crypto.randomUUID()}`,
-    name: String(b.name || 'Novo Raise Buckle').slice(0, 80),
-    category: b.category || 'Large Buckle',
-    imageUrl: String(b.imageUrl || ''),
-    description: String(b.description || '').slice(0, 1500),
-    effects: String(b.effects || '').slice(0, 1500),
+    id,
+    name: String(b.name || prevBuckle?.name || 'Novo Raise Buckle').slice(0, 80),
+    category: b.category || prevBuckle?.category || 'Large Buckle',
+    imageUrl,
+    description: String(b.description ?? prevBuckle?.description ?? '').slice(0, 1500),
+    effects: String(b.effects ?? prevBuckle?.effects ?? '').slice(0, 1500),
     attributeBonuses: normalizeFormBonuses(
-      b.attributeBonuses || { mental: 0, fisico: 0, agilidade: 0, foco: 0 },
+      b.attributeBonuses ||
+        prevBuckle?.attributeBonuses || { mental: 0, fisico: 0, agilidade: 0, foco: 0 },
     ),
-    unlockedAbilities: Array.isArray(b.unlockedAbilities) ? b.unlockedAbilities : [],
-    peCost: Math.max(0, Math.trunc(Number(b.peCost) || 0)),
-    restrictions: String(b.restrictions || 'Compatível com Desire Driver').slice(0, 300),
+    unlockedAbilities: Array.isArray(b.unlockedAbilities)
+      ? b.unlockedAbilities
+      : prevBuckle?.unlockedAbilities || [],
+    peCost: Math.max(0, Math.trunc(Number(b.peCost ?? prevBuckle?.peCost ?? 0) || 0)),
+    restrictions: String(
+      b.restrictions ?? prevBuckle?.restrictions ?? 'Compatível com Desire Driver',
+    ).slice(0, 300),
     compatibleDrivers: Array.isArray(b.compatibleDrivers)
       ? b.compatibleDrivers
-      : ['Desire Driver'],
-    createdBy: req.authUser!.displayName,
+      : prevBuckle?.compatibleDrivers || ['Desire Driver'],
+    createdBy: prevBuckle?.createdBy || req.authUser!.displayName,
   };
+
   db.prepare(
     `INSERT INTO buckles (id, data_json, created_at) VALUES (?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json`,
   ).run(item.id, JSON.stringify(item), new Date().toISOString());
-  appendAuditLog(req.authUser!.displayName, 'SALVAR_BUCKLE', `Buckle salvo: ${item.name}`);
+
+  // Propagate updated imageUrl/name/description/effects to matching player inventory entries linked by buckleId
+  const allInv = listInventory();
+  const invUpd = db.prepare('UPDATE inventory SET data_json = ?, updated_at = ? WHERE id = ?');
+  const now = new Date().toISOString();
+  for (const inv of allInv) {
+    if (inv.buckleId === item.id) {
+      const updatedInv: InventoryEntry = {
+        ...inv,
+        name: item.name,
+        imageUrl: item.imageUrl,
+        description: item.description,
+        effect: item.effects,
+      };
+      invUpd.run(JSON.stringify(updatedInv), now, updatedInv.id);
+      broadcastEvent('inventory:update', updatedInv);
+    }
+  }
+
+  appendAuditLog(
+    req.authUser!.displayName,
+    prevBuckle ? 'EDITAR_BUCKLE' : 'SALVAR_BUCKLE',
+    `Buckle ${prevBuckle ? 'atualizado' : 'salvo'}: ${item.name}`,
+  );
   broadcastEvent('buckle:update', item);
-  res.status(201).json({ buckle: item });
+  broadcastObsState();
+  res.status(prevBuckle ? 200 : 201).json({ buckle: item });
+}
+
+app.post('/api/master/buckles', requireAuth, requireMaster, (req: AuthedRequest, res) => {
+  upsertMasterBuckle(req, res);
+});
+
+app.patch('/api/master/buckles/:id', requireAuth, requireMaster, (req: AuthedRequest, res) => {
+  upsertMasterBuckle(req, res, req.params.id);
 });
 
 app.delete('/api/master/buckles/:id', requireAuth, requireMaster, (req: AuthedRequest, res) => {
   db.prepare('DELETE FROM buckles WHERE id = ?').run(req.params.id);
   broadcastEvent('buckle:delete', { id: req.params.id });
+  broadcastObsState();
   res.json({ ok: true });
 });
 
@@ -1758,7 +1941,15 @@ app.post('/api/master/inventory', requireAuth, requireMaster, (req: AuthedReques
     res.status(400).json({ error: 'Informe o personagem e o nome do item.' });
     return;
   }
-  if (typeof entry.imageUrl === 'string' && !isValidImageSrc(entry.imageUrl)) {
+  const refBuckle = entry.buckleId
+    ? listBuckles().find((b) => b.id === String(entry.buckleId))
+    : undefined;
+  const resolvedImageUrl =
+    typeof entry.imageUrl === 'string' && entry.imageUrl.trim()
+      ? entry.imageUrl.trim()
+      : refBuckle?.imageUrl || '';
+
+  if (!isValidImageSrc(resolvedImageUrl)) {
     res.status(400).json({ error: 'Imagem inválida.' });
     return;
   }
@@ -1768,9 +1959,9 @@ app.post('/api/master/inventory', requireAuth, requireMaster, (req: AuthedReques
     name: String(entry.name).slice(0, 80),
     category: entry.category || 'Equipamentos',
     quantity: Math.max(1, Math.trunc(Number(entry.quantity) || 1)),
-    imageUrl: String(entry.imageUrl || ''),
-    description: String(entry.description || '').slice(0, 1000),
-    effect: String(entry.effect || '').slice(0, 1000),
+    imageUrl: resolvedImageUrl,
+    description: String(entry.description || refBuckle?.description || '').slice(0, 1000),
+    effect: String(entry.effect || refBuckle?.effects || '').slice(0, 1000),
     buckleId: entry.buckleId ? String(entry.buckleId) : undefined,
   };
   const now = new Date().toISOString();
@@ -1795,12 +1986,14 @@ app.post('/api/master/inventory', requireAuth, requireMaster, (req: AuthedReques
     `${item.name} -> ${char?.riderName || item.characterId}`,
   );
   broadcastEvent('inventory:update', item);
+  broadcastObsState();
   res.status(201).json({ item });
 });
 
 app.delete('/api/master/inventory/:id', requireAuth, requireMaster, (req: AuthedRequest, res) => {
   db.prepare('DELETE FROM inventory WHERE id = ?').run(req.params.id);
   broadcastEvent('inventory:delete', { id: req.params.id });
+  broadcastObsState();
   res.json({ ok: true });
 });
 
@@ -2389,26 +2582,19 @@ app.post('/api/master/combat/end', requireAuth, requireMaster, (req: AuthedReque
 // ================= STREAMER MODE & OBS OVERLAYS =================
 
 app.patch('/api/master/streamer', requireAuth, requireMaster, (req: AuthedRequest, res) => {
-  const current = getState<StreamerOverlaySettings>('streamer', {
-    scene: 'Cena de Jogo',
-    showMainHud: true,
-    showPlayersHud: true,
-    showCombat: true,
-    showTurnOrder: true,
-    showDice: true,
-    showScoreboard: true,
-    showAnnouncements: true,
-    showMissionInfo: true,
-    autoShowDiceOnRoll: true,
-    featuredCharacterId: null,
-    activeEvent: null,
-  });
+  const current = normalizeStreamerSettings(
+    getState<Partial<StreamerOverlaySettings>>('streamer', DEFAULT_STREAMER_SETTINGS),
+  );
   const body = req.body ?? {};
-  const updated: StreamerOverlaySettings = {
+  const updated = normalizeStreamerSettings({
     ...current,
     ...(body.scene ? { scene: body.scene } : {}),
     ...(typeof body.showMainHud === 'boolean' ? { showMainHud: body.showMainHud } : {}),
     ...(typeof body.showPlayersHud === 'boolean' ? { showPlayersHud: body.showPlayersHud } : {}),
+    ...(typeof body.showPvOverlay === 'boolean' ? { showPvOverlay: body.showPvOverlay } : {}),
+    ...(typeof body.showEquipmentOverlay === 'boolean'
+      ? { showEquipmentOverlay: body.showEquipmentOverlay }
+      : {}),
     ...(typeof body.showCombat === 'boolean' ? { showCombat: body.showCombat } : {}),
     ...(typeof body.showTurnOrder === 'boolean' ? { showTurnOrder: body.showTurnOrder } : {}),
     ...(typeof body.showDice === 'boolean' ? { showDice: body.showDice } : {}),
@@ -2425,8 +2611,17 @@ app.patch('/api/master/streamer', requireAuth, requireMaster, (req: AuthedReques
     ...(body.featuredCharacterId !== undefined
       ? { featuredCharacterId: body.featuredCharacterId }
       : {}),
+    ...(Array.isArray(body.selectedCharacterIds)
+      ? { selectedCharacterIds: body.selectedCharacterIds.map(String) }
+      : {}),
+    ...(typeof body.pvBarOrientation === 'string'
+      ? { pvBarOrientation: body.pvBarOrientation }
+      : {}),
+    ...(typeof body.overlayScale === 'string' ? { overlayScale: body.overlayScale } : {}),
+    ...(typeof body.overlayPosition === 'string' ? { overlayPosition: body.overlayPosition } : {}),
+    ...(typeof body.overlayLayout === 'string' ? { overlayLayout: body.overlayLayout } : {}),
     ...(body.activeEvent !== undefined ? { activeEvent: body.activeEvent } : {}),
-  };
+  });
   setState('streamer', updated);
   broadcastEvent('streamer:update', updated, { includeObs: true });
   broadcastObsState();
@@ -2435,6 +2630,16 @@ app.patch('/api/master/streamer', requireAuth, requireMaster, (req: AuthedReques
 
 app.post('/api/master/obs-tokens', requireAuth, requireMaster, (req: AuthedRequest, res) => {
   const { action, id, label } = req.body ?? {};
+  let invalidatedTokenValue: string | null = null;
+  if ((action === 'revoke' || action === 'regenerate') && id) {
+    const existing = db
+      .prepare('SELECT token_value FROM obs_tokens WHERE id = ?')
+      .get(id) as { token_value: string } | undefined;
+    if (existing) {
+      invalidatedTokenValue = existing.token_value;
+    }
+  }
+
   if (action === 'revoke' && id) {
     db.prepare('UPDATE obs_tokens SET is_active = 0 WHERE id = ?').run(id);
   } else if (action === 'regenerate' && id) {
@@ -2451,8 +2656,22 @@ app.post('/api/master/obs-tokens', requireAuth, requireMaster, (req: AuthedReque
       new Date().toISOString(),
     );
   }
+
+  if (invalidatedTokenValue) {
+    for (const client of clients) {
+      if (client.kind === 'obs' && client.obsToken === invalidatedTokenValue) {
+        try {
+          client.ws.close(1008, 'Token OBS revogado');
+        } catch {
+          // Ignore close error
+        }
+        clients.delete(client);
+      }
+    }
+  }
+
   const tokens = db
-    .prepare('SELECT id, label, token_value, is_active, created_at FROM obs_tokens')
+    .prepare('SELECT id, label, token_value, is_active, created_at FROM obs_tokens ORDER BY created_at DESC')
     .all();
   res.json({ obsTokens: tokens });
 });

@@ -148,12 +148,14 @@ export function AuthScreen({
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(212,175,55,0.16),transparent_60%)]"
         />
         <DgpCornerFrame className="relative z-10 max-w-md w-full p-8 bg-zinc-950/95 backdrop-blur-md space-y-5 text-center shadow-2xl">
-          <img
-            src="/assets/aistudio/image_057add12.png"
-            alt="Logo DGP"
-            referrerPolicy="no-referrer"
-            className="h-14 w-14 mx-auto object-contain"
-          />
+          <div className="h-16 w-16 p-2 mx-auto rounded-full bg-black border border-[#D4AF37]/50 overflow-hidden flex items-center justify-center">
+            <img
+              src="/assets/aistudio/image_057add12.png"
+              alt="Logo DGP"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain"
+            />
+          </div>
           <h2 className="font-display text-2xl font-bold text-white">
             Conta Registrada no DGP
           </h2>
@@ -209,12 +211,14 @@ export function AuthScreen({
               aria-hidden="true"
               className="absolute inset-0 rounded-full bg-[#D4AF37]/20 blur-xl"
             />
-            <img
-              src="/assets/aistudio/image_057add12.png"
-              alt="Logo Desire Grand Prix"
-              referrerPolicy="no-referrer"
-              className="relative h-16 w-16 object-contain drop-shadow-[0_0_16px_rgba(212,175,55,0.35)]"
-            />
+            <div className="relative h-20 w-20 p-2 rounded-full bg-black border border-[#D4AF37]/60 overflow-hidden flex items-center justify-center shadow-[0_0_24px_rgba(212,175,55,0.35)]">
+              <img
+                src="/assets/aistudio/image_057add12.png"
+                alt="Logo Desire Grand Prix"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </div>
           </div>
           <div className="text-[11px] uppercase tracking-[0.26em] text-[#D4AF37] font-medium">
             Desire Grand Prix · Portal Oficial

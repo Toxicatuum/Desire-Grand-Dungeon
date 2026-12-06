@@ -355,40 +355,24 @@ export function SpiderPhoneKeyIcon({ variant, className = 'w-11 h-9' }: SpiderPh
 
 export function SpiderPhoneIdCoreCrest({
   color = '#D4AF37',
-  symbol = 'DGP',
 }: {
   color?: string;
   symbol?: string;
 }) {
   return (
     <div
-      className="relative w-16 h-16 rounded-full border-2 bg-zinc-950 flex flex-col items-center justify-center overflow-hidden shadow-[inset_0_0_16px_rgba(0,0,0,0.85)]"
+      className="relative w-16 h-16 sm:w-[70px] sm:h-[70px] p-1.5 rounded-full border-2 bg-black flex items-center justify-center overflow-hidden shadow-[inset_0_0_16px_rgba(0,0,0,0.9)]"
       style={{
         borderColor: color || '#D4AF37',
-        boxShadow: `0 0 18px ${color || '#D4AF37'}55, inset 0 0 16px rgba(0,0,0,0.85)`,
+        boxShadow: `0 0 18px ${color || '#D4AF37'}55, inset 0 0 16px rgba(0,0,0,0.9)`,
       }}
     >
-      {/* Subtle geometric Geats-style V crest behind symbol */}
-      <svg viewBox="0 0 64 64" className="w-12 h-12" aria-hidden="true">
-        <path
-          d="M16 14 L26 42 L32 24 L38 42 L48 14 L42 50 L32 34 L22 50 Z"
-          fill={color || '#F5C542'}
-          opacity="0.22"
-        />
-        <polygon
-          points="32,8 52,22 52,42 32,56 12,42 12,22"
-          fill="none"
-          stroke={color || '#D4AF37'}
-          strokeWidth="2"
-          opacity="0.7"
-        />
-      </svg>
-      <span
-        className="absolute font-display font-extrabold text-[11px] tracking-wider uppercase text-white drop-shadow"
-        style={{ textShadow: `0 0 8px ${color || '#D4AF37'}` }}
-      >
-        {(symbol || 'DGP').slice(0, 5)}
-      </span>
+      <img
+        src="/assets/aistudio/image_057add12.png"
+        alt="Símbolo oficial do Desire Grand Prix"
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-contain select-none pointer-events-none"
+      />
     </div>
   );
 }

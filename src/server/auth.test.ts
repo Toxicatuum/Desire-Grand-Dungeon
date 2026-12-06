@@ -63,3 +63,19 @@ test('SQLite data directory resolution prioritizes DGD_DATA_DIR, RAILWAY_VOLUME_
     path.resolve(process.cwd(), 'data'),
   );
 });
+
+import { isSafeUploadFilename, isValidImageSrc } from './auth';
+
+test('Upload filename & image source validation allows /uploads/ files and rejects path traversal', () => {
+  assert.equal(isSafeUploadFilename('buckle_123-abc.png'), true);
+  assert.equal(isSafeUploadFilename('id-core.webp'), true);
+  assert.equal(isSafeUploadFilename('../secret.png'), false);
+  assert.equal(isSafeUploadFilename('shell.sh'), false);
+  assert.equal(isSafeUploadFilename('a/b.png'), false);
+
+  assert.equal(isValidImageSrc('/uploads/buckle_123.png'), true);
+  assert.equal(isValidImageSrc('/assets/aistudio/image_057add12.png'), true);
+  assert.equal(isValidImageSrc('/uploads/../etc/passwd'), false);
+  assert.equal(isValidImageSrc('javascript:alert(1)'), false);
+});
+

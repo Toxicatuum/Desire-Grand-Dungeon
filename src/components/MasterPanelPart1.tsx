@@ -5,13 +5,17 @@ import {
   Check,
   Copy,
   Edit3,
+  Image as ImageIcon,
   KeyRound,
   Mail,
+  Pencil,
   Plus,
   Trash2,
+  Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
-import { apiFetch, type AppStatePayload } from '../lib/api';
+import { apiFetch, uploadImageFile, type AppStatePayload } from '../lib/api';
 import type {
   Attributes,
   BuckleCategory,
@@ -948,12 +952,18 @@ export function MasterBucklesInventoryTab({
   state: AppStatePayload;
   onReload: () => Promise<void>;
 }) {
+  const [editingBuckleId, setEditingBuckleId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<BuckleCategory>('Large Buckle');
+  const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
   const [effects, setEffects] = useState('');
   const [bonuses, setBonuses] = useState<Attributes>({ mental: 0, fisico: 1, agilidade: 1, foco: 0 });
   const [peCost, setPeCost] = useState(1);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [savingBuckle, setSavingBuckle] = useState(false);
+  const [buckleFeedback, setBuckleFeedback] = useState<string | null>(null);
 
   // Inventory gift form
   const [targetCharId, setTargetCharId] = useState(state.characters[0]?.id || '');
@@ -963,24 +973,81 @@ export function MasterBucklesInventoryTab({
   const [itemEffect, setItemEffect] = useState('');
   const [selectedBuckleId, setSelectedBuckleId] = useState('');
 
-  const handleCreateBuckle = async (e: React.FormEvent) => {
+  const resetBuckleForm = () => {
+    setEditingBuckleId(null);
+    setName('');
+    setCategory('Large Buckle');
+    setImageUrl('');
+    setDescription('');
+    setEffects('');
+    setBonuses({ mental: 0, fisico: 1, agilidade: 1, foco: 0 });
+    setPeCost(1);
+    setUploadError(null);
+  };
+
+  const handleStartEditBuckle = (b: BuckleItem) => {
+    setEditingBuckleId(b.id);
+    setName(b.name);
+    setCategory(b.category);
+    setImageUrl(b.imageUrl || '');
+    setDescription(b.description || '');
+    setEffects(b.effects || '');
+    setBonuses({ ...b.attributeBonuses });
+    setPeCost(b.peCost ?? 1);
+    setUploadError(null);
+    setBuckleFeedback(null);
+  };
+
+  const handleBuckleImageSelect = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingImage(true);
+    try {
+      const url = await uploadImageFile(file);
+      setImageUrl(url);
+    } catch (err) {
+      setUploadError((err as Error).message);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleSubmitBuckle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await apiFetch('/api/master/buckles', {
-      method: 'POST',
-      body: JSON.stringify({
+    setSavingBuckle(true);
+    setUploadError(null);
+    setBuckleFeedback(null);
+    try {
+      const payload = {
         name: name.trim(),
         category,
+        imageUrl: imageUrl.trim(),
         description,
         effects,
         attributeBonuses: bonuses,
         peCost,
-      }),
-    });
-    setName('');
-    setDescription('');
-    setEffects('');
-    await onReload();
+      };
+      if (editingBuckleId) {
+        await apiFetch(`/api/master/buckles/${editingBuckleId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setBuckleFeedback('Buckle atualizado no catálogo e nos inventários vinculados.');
+      } else {
+        await apiFetch('/api/master/buckles', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setBuckleFeedback('Buckle adicionado ao catálogo DGP.');
+      }
+      resetBuckleForm();
+      await onReload();
+    } catch (err) {
+      setUploadError((err as Error).message);
+    } finally {
+      setSavingBuckle(false);
+    }
   };
 
   const handleDuplicateBuckle = async (b: BuckleItem) => {
@@ -989,11 +1056,14 @@ export function MasterBucklesInventoryTab({
       body: JSON.stringify({
         ...b,
         id: undefined,
+        imageUrl: b.imageUrl || '',
         name: `${b.name} (Cópia)`,
       }),
     });
     await onReload();
   };
+
+  const selectedRefBuckle = state.buckles.find((b) => b.id === selectedBuckleId);
 
   const handleGiveItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1006,6 +1076,7 @@ export function MasterBucklesInventoryTab({
         name: refBuckle ? refBuckle.name : itemName.trim(),
         category: itemCat,
         quantity: itemQty,
+        imageUrl: refBuckle ? refBuckle.imageUrl || '' : '',
         description: refBuckle ? refBuckle.description : '',
         effect: refBuckle ? refBuckle.effects : itemEffect,
         buckleId: refBuckle?.id,
@@ -1021,17 +1092,96 @@ export function MasterBucklesInventoryTab({
     <div className="space-y-6">
       <div className="grid lg:grid-cols-2 gap-6">
         <form
-          onSubmit={handleCreateBuckle}
+          onSubmit={handleSubmitBuckle}
           className="bg-zinc-950 border border-white/10 rounded-xl p-5 space-y-3"
         >
-          <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
-            <Plus className="w-4 h-4 text-[#F5C542]" aria-hidden="true" />
-            Criador de Buckles / Raise Buckles
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
+              {editingBuckleId ? (
+                <Pencil className="w-4 h-4 text-[#F5C542]" aria-hidden="true" />
+              ) : (
+                <Plus className="w-4 h-4 text-[#F5C542]" aria-hidden="true" />
+              )}
+              {editingBuckleId ? 'Editar Buckle / Raise Buckle' : 'Criador de Buckles / Raise Buckles'}
+            </h3>
+            {editingBuckleId && (
+              <button
+                type="button"
+                onClick={resetBuckleForm}
+                className="px-2.5 py-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-300 rounded-md inline-flex items-center gap-1"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                Cancelar Edição
+              </button>
+            )}
+          </div>
+
+          {buckleFeedback && (
+            <div className="p-2.5 text-xs text-emerald-200 bg-emerald-950/50 border border-emerald-500/40 rounded-lg">
+              {buckleFeedback}
+            </div>
+          )}
+          {uploadError && (
+            <div className="p-2.5 text-xs text-red-200 bg-red-950/60 border border-red-500/40 rounded-lg">
+              {uploadError}
+            </div>
+          )}
+
+          {/* Imagem personalizada do Buckle */}
+          <div className="p-3 bg-zinc-900/70 border border-white/10 rounded-xl flex flex-wrap items-center gap-3.5">
+            <div className="w-20 h-20 rounded-xl bg-zinc-950 border border-white/15 flex items-center justify-center overflow-hidden shrink-0">
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt={name || 'Pré-visualização do Buckle'}
+                  className="w-full h-full object-contain p-1"
+                />
+              ) : (
+                <ImageIcon className="w-7 h-7 text-zinc-600" aria-hidden="true" />
+              )}
+            </div>
+            <div className="flex-1 min-w-[180px] space-y-2">
+              <div className="text-xs font-semibold text-zinc-200">
+                Imagem do Buckle / Raise Buckle
+              </div>
+              <div className="text-[11px] text-zinc-400">
+                PNG, JPG, WEBP ou GIF · Máx. 5 MB · Armazenamento persistente
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer px-3 py-1.5 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-white rounded-lg inline-flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5 text-[#F5C542]" aria-hidden="true" />
+                  {uploadingImage ? 'Enviando...' : imageUrl ? 'Substituir' : 'Enviar Imagem'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={uploadingImage}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleBuckleImageSelect(file);
+                    }}
+                  />
+                </label>
+                {imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl('')}
+                    className="px-2.5 py-1.5 text-xs text-red-300 hover:text-red-200 bg-red-950/40 border border-red-500/30 rounded-lg inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Remover
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid sm:grid-cols-2 gap-3">
             <input
               type="text"
               required
+              aria-label="Nome do Buckle"
               placeholder="Nome do Buckle (ex: Ninja Raise Buckle)"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -1051,6 +1201,7 @@ export function MasterBucklesInventoryTab({
           </div>
           <input
             type="text"
+            aria-label="Descrição do Buckle"
             placeholder="Descrição"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -1058,6 +1209,7 @@ export function MasterBucklesInventoryTab({
           />
           <input
             type="text"
+            aria-label="Efeitos e técnicas desbloqueadas"
             placeholder="Efeitos e técnicas desbloqueadas"
             value={effects}
             onChange={(e) => setEffects(e.target.value)}
@@ -1096,9 +1248,14 @@ export function MasterBucklesInventoryTab({
           </div>
           <button
             type="submit"
-            className="px-4 py-2 text-xs font-semibold bg-[#D4AF37] text-black rounded-lg hover:bg-[#F5C542]"
+            disabled={savingBuckle || uploadingImage}
+            className="px-4 py-2 text-xs font-semibold bg-[#D4AF37] text-black rounded-lg hover:bg-[#F5C542] disabled:opacity-50"
           >
-            Salvar Buckle no Catálogo
+            {savingBuckle
+              ? 'Salvando...'
+              : editingBuckleId
+                ? 'Salvar Alterações no Buckle'
+                : 'Salvar Buckle no Catálogo'}
           </button>
         </form>
 
@@ -1134,6 +1291,29 @@ export function MasterBucklesInventoryTab({
               </option>
             ))}
           </select>
+          {selectedRefBuckle && (
+            <div className="p-2.5 bg-zinc-900/70 border border-[#D4AF37]/30 rounded-lg flex items-center gap-3">
+              <div className="w-11 h-11 rounded-lg bg-zinc-950 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                {selectedRefBuckle.imageUrl ? (
+                  <img
+                    src={selectedRefBuckle.imageUrl}
+                    alt={selectedRefBuckle.name}
+                    className="w-full h-full object-contain p-0.5"
+                  />
+                ) : (
+                  <ImageIcon className="w-5 h-5 text-zinc-600" aria-hidden="true" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-white truncate">
+                  {selectedRefBuckle.name}
+                </div>
+                <div className="text-[11px] text-zinc-400 truncate">
+                  {selectedRefBuckle.effects || selectedRefBuckle.category}
+                </div>
+              </div>
+            </div>
+          )}
           {!selectedBuckleId && (
             <input
               type="text"
@@ -1189,13 +1369,41 @@ export function MasterBucklesInventoryTab({
         <h3 className="font-display font-bold text-sm text-white">Catálogo de Buckles ({state.buckles.length})</h3>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {state.buckles.map((b) => (
-            <div key={b.id} className="p-3 bg-zinc-900 border border-white/10 rounded-lg space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-white">{b.name}</span>
-                <span className="text-[11px] text-[#F5C542]">{b.category}</span>
+            <div
+              key={b.id}
+              className={`p-3 bg-zinc-900 border rounded-lg space-y-2 ${
+                editingBuckleId === b.id ? 'border-[#D4AF37]' : 'border-white/10'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-14 h-14 rounded-lg bg-zinc-950 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                  {b.imageUrl ? (
+                    <img
+                      src={b.imageUrl}
+                      alt={b.name}
+                      className="w-full h-full object-contain p-1"
+                    />
+                  ) : (
+                    <ImageIcon className="w-6 h-6 text-zinc-600" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">{b.name}</span>
+                  </div>
+                  <span className="text-[11px] text-[#F5C542] block">{b.category}</span>
+                  <p className="text-[11px] text-zinc-400 line-clamp-2 mt-0.5">{b.effects}</p>
+                </div>
               </div>
-              <p className="text-[11px] text-zinc-400">{b.effects}</p>
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex items-center justify-end gap-2.5 pt-1 border-t border-white/5">
+                <button
+                  type="button"
+                  onClick={() => handleStartEditBuckle(b)}
+                  className="text-[11px] text-[#F5C542] hover:underline inline-flex items-center gap-1"
+                >
+                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                  Editar
+                </button>
                 <button
                   type="button"
                   onClick={() => handleDuplicateBuckle(b)}
@@ -1208,6 +1416,7 @@ export function MasterBucklesInventoryTab({
                   type="button"
                   onClick={async () => {
                     await apiFetch(`/api/master/buckles/${b.id}`, { method: 'DELETE' });
+                    if (editingBuckleId === b.id) resetBuckleForm();
                     await onReload();
                   }}
                   className="text-[11px] text-red-400 hover:underline"

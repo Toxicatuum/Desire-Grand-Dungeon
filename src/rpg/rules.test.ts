@@ -302,3 +302,137 @@ test('Wish privacy sanitizer strips Wish for Jogador and OBS overlays, allows Ad
   };
   assert.equal(sanitizeMissionForObs(hiddenMission), null);
 });
+
+import {
+  filterCharactersForObsOverlay,
+  normalizeStreamerSettings,
+  resolveCharacterEquippedBuckles,
+} from './rules';
+import { getDriverVisualInfo, OFFICIAL_DGP_EMBLEM_URL } from './driverAssets';
+import type { BuckleItem } from './types';
+
+test('normalizeStreamerSettings fills safe defaults for PV & Equipment OBS overlay controls', () => {
+  const norm = normalizeStreamerSettings({
+    pvBarOrientation: 'vertical',
+    overlayScale: 'large',
+    overlayPosition: 'bottom-right',
+    overlayLayout: 'grid',
+    selectedCharacterIds: ['c1', 'c2'],
+  });
+  assert.equal(norm.showPvOverlay, true);
+  assert.equal(norm.showEquipmentOverlay, true);
+  assert.equal(norm.pvBarOrientation, 'vertical');
+  assert.equal(norm.overlayScale, 'large');
+  assert.equal(norm.overlayPosition, 'bottom-right');
+  assert.equal(norm.overlayLayout, 'grid');
+  assert.deepEqual(norm.selectedCharacterIds, ['c1', 'c2']);
+
+  const invalidFallback = normalizeStreamerSettings({
+    pvBarOrientation: 'invalid' as unknown as 'horizontal',
+    overlayScale: 'huge' as unknown as 'normal',
+  });
+  assert.equal(invalidFallback.pvBarOrientation, 'horizontal');
+  assert.equal(invalidFallback.overlayScale, 'normal');
+});
+
+test('resolveCharacterEquippedBuckles strictly returns ONLY currently equipped Buckles in active form', () => {
+  const catalog: BuckleItem[] = [
+    {
+      id: 'b-magnum',
+      name: 'Magnum Raise Buckle',
+      category: 'Large Buckle',
+      imageUrl: '/uploads/magnum.png',
+      description: '',
+      effects: '',
+      attributeBonuses: { mental: 0, fisico: 1, agilidade: 1, foco: 0 },
+      unlockedAbilities: [],
+      peCost: 1,
+      restrictions: '',
+      compatibleDrivers: ['Desire Driver'],
+      createdBy: 'mestre',
+    },
+    {
+      id: 'b-boost',
+      name: 'Boost Raise Buckle',
+      category: 'Large Buckle',
+      imageUrl: '/uploads/boost.png',
+      description: '',
+      effects: '',
+      attributeBonuses: { mental: 0, fisico: 2, agilidade: 2, foco: 0 },
+      unlockedAbilities: [],
+      peCost: 2,
+      restrictions: '',
+      compatibleDrivers: ['Desire Driver'],
+      createdBy: 'mestre',
+    },
+    {
+      id: 'b-zombie',
+      name: 'Zombie Raise Buckle',
+      category: 'Large Buckle',
+      imageUrl: '/uploads/zombie.png',
+      description: '',
+      effects: '',
+      attributeBonuses: { mental: 0, fisico: 2, agilidade: 0, foco: 0 },
+      unlockedAbilities: [],
+      peCost: 1,
+      restrictions: '',
+      compatibleDrivers: ['Desire Driver'],
+      createdBy: 'mestre',
+    },
+  ];
+
+  const char = {
+    activeFormId: 'form-2',
+    forms: [
+      {
+        id: 'form-1',
+        name: 'Entry',
+        bonuses: { mental: 0, fisico: 0, agilidade: 0, foco: 0 },
+        equippedBuckleIds: ['b-zombie'],
+      },
+      {
+        id: 'form-2',
+        name: 'MagnumBoost',
+        bonuses: { mental: 0, fisico: 2, agilidade: 2, foco: 0 },
+        equippedBuckleIds: ['b-magnum', 'b-boost'],
+      },
+    ],
+  };
+
+  const equipped = resolveCharacterEquippedBuckles(char, catalog);
+  assert.deepEqual(
+    equipped.map((b) => b.id),
+    ['b-magnum', 'b-boost'],
+  );
+  // Zombie is in another inactive form / inventory, NOT active form
+  assert.equal(equipped.some((b) => b.id === 'b-zombie'), false);
+});
+
+test('filterCharactersForObsOverlay excludes archived characters and respects selectedCharacterIds', () => {
+  const chars = [
+    { id: 'c1', archived: false },
+    { id: 'c2', archived: true },
+    { id: 'c3', archived: false },
+  ];
+  assert.deepEqual(
+    filterCharactersForObsOverlay(chars, []).map((c) => c.id),
+    ['c1', 'c3'],
+  );
+  assert.deepEqual(
+    filterCharactersForObsOverlay(chars, ['c3']).map((c) => c.id),
+    ['c3'],
+  );
+});
+
+test('getDriverVisualInfo maps official Driver artwork by transformed state and custom override', () => {
+  assert.equal(OFFICIAL_DGP_EMBLEM_URL, '/assets/aistudio/image_057add12.png');
+  assert.equal(getDriverVisualInfo('Desire Driver', false).badge, 'BASE');
+  assert.equal(getDriverVisualInfo('Desire Driver', true).badge, 'ATIVO');
+  assert.equal(getDriverVisualInfo('Vision Driver', false).src, null);
+  assert.equal(getDriverVisualInfo('Sem Driver', false).badge, 'CIVIL');
+  assert.equal(
+    getDriverVisualInfo('Desire Driver', true, '/uploads/custom_driver.png').src,
+    '/uploads/custom_driver.png',
+  );
+});
+

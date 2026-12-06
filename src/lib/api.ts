@@ -218,3 +218,24 @@ export async function fileToBoundedDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+export async function uploadImageFile(file: File): Promise<string> {
+  const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+  if (!allowedTypes.includes(file.type.toLowerCase())) {
+    throw new Error('Formato inválido. Envie apenas PNG, JPG, JPEG, WEBP ou GIF.');
+  }
+  if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    throw new Error('Imagem muito grande. Tamanho máximo permitido: 5 MB.');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo de imagem.'));
+    reader.readAsDataURL(file);
+  });
+  const res = await apiFetch<{ url: string }>('/api/uploads/image', {
+    method: 'POST',
+    body: JSON.stringify({ dataUrl, filename: file.name }),
+  });
+  return res.url;
+}

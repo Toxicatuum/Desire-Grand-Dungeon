@@ -10,7 +10,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { apiFetch, fileToBoundedDataUrl } from '../lib/api';
+import { apiFetch, uploadImageFile } from '../lib/api';
+import { OFFICIAL_DGP_EMBLEM_URL } from '../rpg/driverAssets';
 import {
   calculateDerivedStats,
   CHARACTER_CATEGORY_LABELS,
@@ -120,6 +121,7 @@ export function CharacterCreationWizard({
   const [riderMotif, setRiderMotif] = useState(existingCharacter?.riderMotif || 'Raposa');
   const [riderColor, setRiderColor] = useState(existingCharacter?.riderColor || '#D4AF37');
   const [idCoreSymbol, setIdCoreSymbol] = useState(existingCharacter?.idCoreSymbol || '');
+  const [idCoreImageUrl, setIdCoreImageUrl] = useState(existingCharacter?.idCoreImageUrl || '');
   const [riderAvatarUrl, setRiderAvatarUrl] = useState(existingCharacter?.riderAvatarUrl || '');
 
   // Step 3: Attributes & Combat Overrides
@@ -290,6 +292,7 @@ export function CharacterCreationWizard({
       riderMotif: riderMotif.trim() || CHARACTER_CATEGORY_LABELS[category],
       riderColor,
       idCoreSymbol: idCoreSymbol.trim() || riderMotif.trim() || 'DGP',
+      idCoreImageUrl: idCoreImageUrl.trim() || undefined,
       riderAvatarUrl,
       civilAttributes: attributes,
       driver,
@@ -352,6 +355,7 @@ export function CharacterCreationWizard({
     riderMotif,
     riderColor,
     idCoreSymbol,
+    idCoreImageUrl,
     riderAvatarUrl,
     attributes,
     useCustomCombatStats,
@@ -385,8 +389,8 @@ export function CharacterCreationWizard({
     if (!file) return;
     setError(null);
     try {
-      const dataUrl = await fileToBoundedDataUrl(file);
-      setter(dataUrl);
+      const url = await uploadImageFile(file);
+      setter(url);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -488,6 +492,7 @@ export function CharacterCreationWizard({
           riderMotif: riderMotif.trim() || 'Raposa',
           riderColor,
           idCoreSymbol: idCoreSymbol.trim() || riderMotif.trim() || 'DGP',
+          idCoreImageUrl: idCoreImageUrl.trim() || undefined,
           riderAvatarUrl,
           civilAttributes: attributes,
           driver,
@@ -535,12 +540,14 @@ export function CharacterCreationWizard({
         <DgpCornerFrame className="max-w-2xl mx-auto w-full p-6 sm:p-8 bg-zinc-950/95 space-y-6">
           <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
             <div className="flex items-center gap-3">
-              <img
-                src="/assets/aistudio/image_057add12.png"
-                alt="DGP"
-                referrerPolicy="no-referrer"
-                className="h-10 w-10 object-contain"
-              />
+              <div className="h-11 w-11 rounded-full bg-black border border-[#D4AF37]/40 overflow-hidden shrink-0 flex items-center justify-center">
+                <img
+                  src={OFFICIAL_DGP_EMBLEM_URL}
+                  alt="Desire Grand Prix"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-center scale-[1.12]"
+                />
+              </div>
               <div>
                 <div className="text-xs text-[#D4AF37] font-medium">Cartão de Desejo (Desire Card)</div>
                 <h2 className="font-display text-2xl font-bold text-white">
@@ -1039,6 +1046,38 @@ export function CharacterCreationWizard({
                       accept="image/*"
                       className="sr-only"
                       onChange={(e) => handleUploadImage(e.target.files?.[0], setRiderAvatarUrl)}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Imagem do ID Core (Opcional — utilizada na Ficha e Overlay OBS)
+                </label>
+                <div className="flex items-center gap-3">
+                  <AvatarImage
+                    src={idCoreImageUrl}
+                    alt="ID Core"
+                    fallbackText={idCoreSymbol || riderMotif || 'ID'}
+                    accentColor={riderColor}
+                    className="w-12 h-12 rounded-lg"
+                  />
+                  <input
+                    type="url"
+                    value={idCoreImageUrl.startsWith('data:') ? '' : idCoreImageUrl}
+                    onChange={(e) => setIdCoreImageUrl(e.target.value)}
+                    placeholder="https://... ou enviar imagem do ID Core"
+                    className="flex-1 px-3 py-2 text-xs bg-zinc-900 border border-white/15 rounded-lg text-white"
+                  />
+                  <label className="cursor-pointer px-3 py-2 text-xs bg-zinc-800 hover:bg-zinc-700 rounded-lg text-white inline-flex items-center gap-1.5 shrink-0">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    ID Core
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => handleUploadImage(e.target.files?.[0], setIdCoreImageUrl)}
                     />
                   </label>
                 </div>
